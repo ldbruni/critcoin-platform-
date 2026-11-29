@@ -12,6 +12,12 @@ const REAL_TX_HASH = /^0x[0-9a-f]{64}$/i;
 // archive's totalCritCoinTransferred.
 const NON_INVESTMENT_TYPES = ['adminGrant', 'manualAdjustment'];
 
+// What an adminGrant was for. The sync imports every grant as `distribution`;
+// the admin re-tags bounty payouts afterwards. Either way it is still an
+// adminGrant: balance only, never an investment. Rows written before this field
+// existed have no value and read as `distribution`.
+const GRANT_CATEGORIES = ['distribution', 'bountyPayout'];
+
 const transactionSchema = new mongoose.Schema({
   // Null for off-chain rows (deploy credits, admin corrections).
   // Never fabricate a value here - a missing hash is a drift signal.
@@ -27,6 +33,14 @@ const transactionSchema = new mongoose.Schema({
     required: true,
     enum: ['transfer', 'project_tip', 'forum_reward', 'system', 'mint', 'burn', 'adminGrant', 'manualAdjustment']
   },
+  // adminGrant only (see GRANT_CATEGORIES). Set by the admin, never by the sync.
+  category: {
+    type: String,
+    enum: GRANT_CATEGORIES,
+    default: function () { return this.type === 'adminGrant' ? 'distribution' : undefined; }
+  },
+  // The Bounty a `bountyPayout` grant paid out. Optional.
+  bountyId: { type: mongoose.Schema.Types.ObjectId, ref: 'Bounty', default: undefined },
   description: { type: String }, // Description of the transaction
   relatedId: { type: String }, // ID of related post/project/etc
   blockNumber: { type: Number }, // For blockchain integration
@@ -55,3 +69,4 @@ transactionSchema.index(
 module.exports = mongoose.model("Transaction", transactionSchema);
 module.exports.REAL_TX_HASH = REAL_TX_HASH;
 module.exports.NON_INVESTMENT_TYPES = NON_INVESTMENT_TYPES;
+module.exports.GRANT_CATEGORIES = GRANT_CATEGORIES;

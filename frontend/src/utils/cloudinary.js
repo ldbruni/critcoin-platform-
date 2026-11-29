@@ -10,7 +10,28 @@ export const THUMB = "c_limit,w_400,f_auto,q_auto";
 export const THUMB_2X = "c_limit,w_800,f_auto,q_auto";
 export const FULL = "c_limit,w_1600,f_auto,q_auto";
 
+const CLOUDINARY_UPLOAD = /^https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\//;
+
+export function isCloudinaryUrl(url) {
+  return Boolean(url) && CLOUDINARY_UPLOAD.test(url);
+}
+
 export function cloudinaryVariant(url, transformation) {
-  if (!url || !/^https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\//.test(url)) return url;
+  if (!isCloudinaryUrl(url)) return url;
   return url.replace("/image/upload/", `/image/upload/${transformation}/`);
+}
+
+// Every project image display builds its URL here, so a rotation shows the
+// same everywhere. `project` is anything with `image` and `rotation` (live or
+// archived). The rotation is a delivery transformation (a_90 = 90° clockwise)
+// chained before f_auto,q_auto; Cloudinary's default EXIF auto-orientation runs
+// first, so the manual turn is applied on top of it. The stored file is never
+// touched. An unrotated image keeps its original URL, exactly as before.
+export const ROTATIONS = [0, 90, 180, 270];
+
+export function projectImageUrl(project) {
+  const url = project?.image;
+  const rotation = Number(project?.rotation) || 0;
+  if (!ROTATIONS.includes(rotation) || rotation === 0) return url;
+  return cloudinaryVariant(url, `a_${rotation}/f_auto,q_auto`);
 }

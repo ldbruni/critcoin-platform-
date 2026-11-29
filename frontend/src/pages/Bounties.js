@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { fetchBalance } from "../utils/balance";
+import { TxLink } from "../components/ChainLink";
 
 const API = {
   bounties: process.env.REACT_APP_API_URL ? `${process.env.REACT_APP_API_URL}/api/admin/public/bounties` : "http://localhost:3001/api/admin/public/bounties",
@@ -297,6 +298,23 @@ export default function Bounties() {
                     💰 <span className="ledger-num">{bounty.reward}</span> CC
                   </div>
                 </div>
+
+                {/* Payouts: admin grants tagged as paying out this bounty */}
+                {bounty.payouts?.length > 0 && (
+                  <div style={{ marginTop: "1rem", fontSize: "0.9rem" }}>
+                    <div style={{ color: "var(--text-muted)", fontWeight: "500", marginBottom: "0.25rem" }}>
+                      Paid out:
+                    </div>
+                    {bounty.payouts.map((p, i) => (
+                      <div key={p.txHash || i} style={{ display: "flex", justifyContent: "space-between", gap: "1rem" }}>
+                        <span>{p.name}</span>
+                        <span>
+                          <span className="ledger-num">{p.amount}</span> CC · <TxLink hash={p.txHash} />
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
 
                 {/* Completion Status */}
                 {bounty.completedBy && (

@@ -5,12 +5,53 @@ import { ethers } from "ethers";
 import { Link } from "react-router-dom";
 import deployed from "../contracts/sepolia.json";
 import { fetchBalance } from "../utils/balance";
+import { projectImageUrl, isCloudinaryUrl } from "../utils/cloudinary";
 
 const API = {
   profiles: process.env.REACT_APP_API_URL ? `${process.env.REACT_APP_API_URL}/api/profiles` : "http://localhost:3001/api/profiles",
   projects: process.env.REACT_APP_API_URL ? `${process.env.REACT_APP_API_URL}/api/projects` : "http://localhost:3001/api/projects",
   explorer: process.env.REACT_APP_API_URL ? `${process.env.REACT_APP_API_URL}/api/explorer` : "http://localhost:3001/api/explorer"
 };
+
+const ADMIN_WALLET = process.env.REACT_APP_ADMIN_WALLET?.toLowerCase() || "0xc69c361d300aeaad0aee95bd1c753e62298f92e9";
+
+// A project image in a fixed square frame, so turning it between portrait and
+// landscape doesn't shift the layout. The rotate button only renders for the
+// owner or the admin (the server checks again).
+function ProjectImage({ project, maxWidth, canRotate, onRotate, onError, onLoad }) {
+  return (
+    <div style={{
+      position: "relative",
+      width: "100%",
+      maxWidth,
+      aspectRatio: "1 / 1",
+      borderRadius: "8px",
+      overflow: "hidden",
+      marginBottom: "1rem",
+      backgroundColor: "var(--surface-muted)"
+    }}>
+      <img
+        src={projectImageUrl(project)}
+        alt={project.title}
+        style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
+        onError={onError}
+        onLoad={onLoad}
+      />
+      {canRotate && isCloudinaryUrl(project.image) && (
+        <button
+          type="button"
+          className="artistic-btn"
+          onClick={onRotate}
+          title="Rotate 90° clockwise"
+          aria-label="Rotate image 90° clockwise"
+          style={{ position: "absolute", top: "0.5rem", right: "0.5rem", padding: "0.25rem 0.6rem", fontSize: "1rem", lineHeight: 1 }}
+        >
+          ↻
+        </button>
+      )}
+    </div>
+  );
+}
 
 export default function Projects() {
   const [wallet, setWallet] = useState(null);
@@ -187,6 +228,43 @@ export default function Projects() {
     }
   };
 
+  const isAdmin = wallet?.toLowerCase() === ADMIN_WALLET;
+  const canRotate = (project) =>
+    Boolean(wallet) && (isAdmin || project.authorWallet?.toLowerCase() === wallet.toLowerCase());
+
+  // Turn the image 90° clockwise: update the screen at once, then save. The
+  // owner is identified by wallet; the admin rotating someone else's image
+  // signs a message for the existing admin check.
+  const handleRotate = async (project) => {
+    const previous = Number(project.rotation) || 0;
+    const rotation = (previous + 90) % 360;
+    const apply = (value) => {
+      setProjects(prev => prev.map(p => (p._id === project._id ? { ...p, rotation: value } : p)));
+      setUserSubmission(prev => (prev && prev._id === project._id ? { ...prev, rotation: value } : prev));
+    };
+    apply(rotation);
+
+    try {
+      const body = { wallet, rotation };
+      if (project.authorWallet.toLowerCase() !== wallet.toLowerCase()) {
+        const signer = new ethers.providers.Web3Provider(window.ethereum).getSigner();
+        const message = JSON.stringify({ timestamp: Date.now(), action: "admin_post_/id/rotation", wallet: wallet.toLowerCase() });
+        Object.assign(body, { adminWallet: wallet, message, signature: await signer.signMessage(message) });
+      }
+
+      const res = await fetch(`${API.projects}/${project._id}/rotation`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      if (!res.ok) throw new Error(await res.text());
+    } catch (err) {
+      console.error("Rotate error:", err);
+      apply(previous);
+      if (err.code !== 4001) alert(`Couldn't save the rotation: ${err.message || "Unknown error"}`);
+    }
+  };
+
   const handleSendCoin = async (projectId, recipientWallet) => {
     const amount = sendAmounts[projectId] || "";
 
@@ -323,18 +401,11 @@ export default function Projects() {
               </p>
             ) : userSubmission && !editing ? (
               <div>
-                <img
-                  src={userSubmission.image}
-                  alt={userSubmission.title}
-                  style={{
-                    width: "100%",
-                    maxWidth: "400px",
-                    height: "auto",
-                    objectFit: "contain",
-                    borderRadius: "8px",
-                    marginBottom: "1rem",
-                    backgroundColor: "var(--surface-muted)"
-                  }}
+                <ProjectImage
+                  project={userSubmission}
+                  maxWidth="400px"
+                  canRotate={canRotate(userSubmission)}
+                  onRotate={() => handleRotate(userSubmission)}
                   onError={(e) => {
                     console.error("❌ Failed to load your submission image");
                     console.error("❌ Image URL:", e.target.src);
@@ -361,7 +432,7 @@ export default function Projects() {
                   {(imagePreview || (userSubmission?.image && !selectedImage)) && (
                     <div style={{ marginTop: "0.5rem" }}>
                       <img
-                        src={imagePreview || userSubmission.image}
+                        src={imagePreview || projectImageUrl(userSubmission)}
                         alt="Preview"
                         style={{
                           width: "100%",
@@ -464,18 +535,10 @@ export default function Projects() {
                     <strong>{project.authorName}</strong>
                   </div>
 
-                  <img
-                    src={project.image}
-                    alt={project.title}
-                    style={{
-                      width: "100%",
-                      height: "auto",
-                      maxHeight: "400px",
-                      objectFit: "contain",
-                      borderRadius: "8px",
-                      marginBottom: "1rem",
-                      backgroundColor: "var(--surface-muted)"
-                    }}
+                  <ProjectImage
+                    project={project}
+                    canRotate={canRotate(project)}
+                    onRotate={() => handleRotate(project)}
                     onError={(e) => {
                       console.error("❌ Failed to load project image");
                       console.error("❌ Image URL:", e.target.src);

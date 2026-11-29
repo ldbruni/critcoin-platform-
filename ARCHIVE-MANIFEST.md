@@ -50,11 +50,22 @@ between students.
 | `adminGrant` | Sync from Chain — a real send from the admin wallet ([HANDOFF.md](HANDOFF.md) §13) | real hash |
 | `manualAdjustment` | Admin manual adjustment | `null` |
 
+Each archived `adminGrant` also carries its **`category`**: `distribution`, or
+`bountyPayout` once the admin has tagged it (grants stored before the field
+existed are archived as `distribution`). A bounty payout's link is archived as
+**`bountyId`** (the bounty's id as a string) plus **`bountyTitle`**, resolved at
+snapshot time like names. Each archived bounty carries the matching
+**`bountyId`**, so payouts can be joined to their bounty inside the archive even
+after the live bounty is deleted. A bounty payout is still a grant and stays out
+of `totalCritCoinTransferred`. The Archive Explorer tab labels it "bounty payout".
+
 ### What "per project" capture means
 
 Project submissions are captured by a single unfiltered query over `projects` —
 every project number rides along automatically, with its `title`, `description`,
-`image` (Cloudinary URL), `totalReceived`, and resolved `authorName`. Tips and
+`image` (Cloudinary URL), `rotation` (the owner's clockwise display rotation —
+0/90/180/270, applied on delivery; absent in archives taken before it existed,
+which display as 0), `totalReceived`, and resolved `authorName`. Tips and
 investments are not stored per project; they are ordinary `project_tip` rows in
 `transactions`, captured wholesale, and their value is also reflected in each
 project's `totalReceived`.

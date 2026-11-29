@@ -164,6 +164,11 @@ export default function Explorer() {
     return labels[type] || type.replace(/_/g, ' ');
   };
 
+  // An adminGrant the admin tagged as a bounty payout. Still a grant: balance
+  // only, never an investment.
+  const getTxLabel = (tx) =>
+    tx.type === 'adminGrant' && tx.category === 'bountyPayout' ? 'Bounty payout' : getTypeLabel(tx.type);
+
   // The tip flow stores descriptions like "Tip for project: <title>". Rename only
   // the generated prefix at render time — the project title is left untouched so a
   // title that itself contains "tip" is never mangled, and stored data is unchanged.
@@ -379,7 +384,7 @@ export default function Explorer() {
                   color: getTypeColor(tx.type),
                   fontWeight: "bold"
                 }}>
-                  {getTypeLabel(tx.type)}
+                  {getTxLabel(tx)}
                 </span>
                 
                 <div style={{ display: "flex", alignItems: "center", minWidth: 0 }}>
@@ -541,7 +546,7 @@ export default function Explorer() {
                 marginLeft: "0.5rem",
                 fontWeight: "bold"
               }}>
-                {getTypeLabel(selectedTransaction.type)}
+                {getTxLabel(selectedTransaction)}
               </span>
             </div>
             

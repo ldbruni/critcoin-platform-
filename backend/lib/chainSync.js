@@ -12,6 +12,10 @@
 // Rows are keyed by their real txHash (unique index), so re-running never
 // duplicates anything, and a tip already recorded by the project-page send
 // flow is recognized as already imported.
+//
+// The sync only ever inserts. An existing row is never updated, so a grant the
+// admin has re-tagged (category `bountyPayout`, bountyId) keeps its tag on
+// every later run.
 
 const Transaction = require("../models/Transaction");
 const Profile = require("../models/Profiles");
@@ -208,6 +212,7 @@ async function commitSync({ since, activeProject }) {
         toWallet: r.to,
         amount: r.amount,
         type: investment ? "project_tip" : "adminGrant",
+        category: investment ? undefined : "distribution",
         description: investment
           ? `Tip for project: ${r.projectTitle} (synced from chain)`
           : "Admin grant (synced from chain)",

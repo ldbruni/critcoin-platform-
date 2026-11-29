@@ -1,6 +1,7 @@
 // src/pages/Leaderboard.js
 // Build: 2025-10-27-04:45 - Fix empty state logic
 import React, { useEffect, useState } from "react";
+import { projectImageUrl } from "../utils/cloudinary";
 
 const API = {
   projects: process.env.REACT_APP_API_URL ? `${process.env.REACT_APP_API_URL}/api/projects` : "http://localhost:3001/api/projects"
@@ -53,7 +54,7 @@ export default function Leaderboard() {
         </div>
 
         <img
-          src={project.image}
+          src={projectImageUrl(project)}
           alt={project.title}
           style={{
             width: "100%",

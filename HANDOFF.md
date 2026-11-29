@@ -63,11 +63,11 @@ All in MongoDB via Mongoose. Wallet addresses are stored lowercase (mostly — s
 | Model | Key fields | Notes |
 |---|---|---|
 | `Profiles` | `wallet` (unique), `name`, `birthday`, `starSign`, `photo`, `archived` | One per wallet. Soft-deleted via `archived`. |
-| `Project` | `authorWallet`, `projectNumber` (1–5), `title`, `description`, `image`, `totalReceived`, `archived` | Compound unique index on `(authorWallet, projectNumber)` — one submission per slot. |
+| `Project` | `authorWallet`, `projectNumber` (1–5), `title`, `description`, `image`, `rotation` (0/90/180/270), `totalReceived`, `archived` | Compound unique index on `(authorWallet, projectNumber)` — one submission per slot. |
 | `Post` | `authorWallet`, `content`, `upvotes`, `downvotes`, `votes` (Map), `hidden` | Moderation is `hidden`, not deletion. |
 | `Comment` | `postId`, `authorWallet`, `text`, `parentCommentId`, `upvotes[]`, `downvotes[]`, `archived` | `parentCommentId` gives one level of replies. Votes are arrays of wallets. |
 | `Bounty` | `title`, `description`, `reward`, `status`, `completedBy`, `crossedOut` | **Survives semester clears.** |
-| `Transaction` | `txHash` (**partial** unique — real hash or `null`), `hashFabricated`, `fromWallet`, `toWallet`, `amount`, `type`, `description`, `relatedId` | `type`: transfer / project_tip / forum_reward / system / mint / burn / adminGrant / manualAdjustment. See §11, §13. |
+| `Transaction` | `txHash` (**partial** unique — real hash or `null`), `hashFabricated`, `fromWallet`, `toWallet`, `amount`, `type`, `category`, `bountyId`, `description`, `relatedId` | `type`: transfer / project_tip / forum_reward / system / mint / burn / adminGrant / manualAdjustment. `category` (adminGrant only): `distribution` (default; also how a row with no value reads) or `bountyPayout`, with optional `bountyId`. See §11, §13. |
 | `Prediction` | `predictorWallet`, `predictedWallet`, `projectNumber`, `archived` | Compound unique on `(predictorWallet, projectNumber)` — one locked prediction per project. |
 | `SystemSettings` | `key`, `value`, `updatedBy` | Key/value store. Live keys: `predictionEnabled2/3/4/5`, `pageVisibility` (`{ prediction, feed }`, missing = visible), `feedRunStart`, `feedRunDays`, `feedDailyTarget`, `feedTimeZone`. |
 | `Whitelist` | `wallet` (unique, lowercase), `label`, `addedBy`, `notes` | The class roster. Consulted on every profile creation, post, comment, project submission and feed post. |
@@ -95,7 +95,7 @@ Base: `http://localhost:3001` in dev, `https://critcoin.up.railway.app` in produ
 `GET /` · `GET /:wallet` · `POST /` (create, multipart) · `POST /update` · `POST /archive` · `GET /photo/:filename`
 
 **Projects** — `/api/projects`
-`GET /leaderboard/top` · `GET /:projectNumber` · `GET /:projectNumber/:wallet` · `POST /` (submit, multipart) · `POST /send-coin` · `GET /image/:filename`
+`GET /leaderboard/top` · `GET /:projectNumber` · `GET /:projectNumber/:wallet` · `POST /` (submit, multipart) · `POST /:id/rotation` (owner by claimed wallet, or admin signature) · `POST /send-coin` · `GET /image/:filename`
 
 > Route order matters: `/leaderboard/top` is declared before `/:projectNumber` so it isn't swallowed by the param route (fixed in `fab5830`). Same pattern in predictions — `/settings` precedes `/check/:wallet`.
 
@@ -120,7 +120,9 @@ Admin: `GET /admin/:adminWallet` · `GET /admin/:adminWallet/feed/:archiveId` *(
 **Admin** — `/api/admin` (all admin-authenticated except the last)
 `GET /dashboard/:adminWallet` · `GET|POST /profiles*` · `GET|POST /posts*` · `GET|POST /feed*` · `GET|POST /projects*` · `GET|POST /bounties*` · `GET|POST /settings*` · `GET|POST /whitelist*` · `POST /page-visibility` · `GET /public/bounties` · `GET /public/page-visibility` *(public)*
 
-Deploy (see §12): `GET /deploy/roster/:adminWallet` — the checklist; read-only
+Deploy (see §12): `GET /deploy/roster/:adminWallet` — the checklist; read-only · `GET /deploy/balances/:adminWallet` — site vs on-chain balance per active profile; read-only
+
+Admin grants (see §13): `GET /grants/:adminWallet` · `POST /grants/category` `{ transactionId, category, bountyId? }`
 Diagnostics: `GET /reconcile/:adminWallet` — **read-only**, never writes and never sends a transaction
 Chain sync (see §13): `GET /chain-sync/status/:adminWallet` · `GET /chain-sync/preview/:adminWallet?since=&project=` · `POST /chain-sync/commit` · `POST /chain-sync/run` · `POST /ledger/adjust`
 
@@ -257,6 +259,8 @@ Re-running is safe by default: already-granted students start unchecked, as do s
 
 **Send gas** (same tab) tops students up with Sepolia ETH so they can pay for their own transfers. The table's ETH column is read through MetaMask's provider; students below the *low* threshold (default 0.005 ETH ≈ five CritCoin transfers at 20 gwei) are flagged and checked by default. Each checked student is sent `target − balance` (default target 0.01 ETH), and anyone at or above the target gets nothing. Preflight checks the wallet, the network, and that the admin's ETH covers the total plus 21k gas per send. Sends go one at a time, like the deploy. Gas is not CritCoin: nothing is written to the backend, and the sync reads only `tokentx`, so ETH sends never enter the ledger.
 
+**Site balance / On-chain** (same table, sortable, *Refresh balances*): `GET /api/admin/deploy/balances/:adminWallet`. Site balance is `lib/balances.js`, the figure students see. On-chain is summed from the Etherscan transfer list (`chainSync.balanceCheck`), not an RPC and not `balanceOf`. A difference is flagged, not corrected; usually the sync hasn't imported a recent transfer yet.
+
 ## 13. Sync from Chain
 
 Admin → **Sync from Chain** imports on-chain CritCoin transfers as `Transaction` rows. Logic: [backend/lib/chainSync.js](backend/lib/chainSync.js). Reads the Etherscan API V2 (`tokentx`, `chainid=11155111`, our contract) — **no RPC**. Needs `ETHERSCAN_API_KEY` on the server.
@@ -272,5 +276,7 @@ Admin → **Sync from Chain** imports on-chain CritCoin transfers as `Transactio
 3. Confirm also saves the active project and start time (`SystemSettings` keys `activeCritiqueProject`, `chainSyncSince`). From then on the server re-runs the sync every 5 minutes (started in `server.js`). Change the active project here when the next critique starts.
 
 Every run is idempotent: rows are keyed by real txHash (partial unique index); a project total is incremented only after its row inserts.
+
+**Bounty payouts.** Every imported `adminGrant` arrives as `category: distribution`. Admin → Bounties → *Admin grants* lists them (date, recipient, amount, Etherscan link); the admin can re-tag one as `bountyPayout` and link a bounty. The bounty card (public and admin) then lists its payouts, and the Explorer labels the row "Bounty payout". It is still an `adminGrant`: balance only, out of the leaderboard, project totals and 24h stats. The sync only inserts, never updates, so a tag survives every re-run.
 
 **Manual adjustment** (same tab): wallet, ± whole amount, note → one `manualAdjustment` row to/from `system`, `txHash: null`. Balance only; never an investment. For mistakes that can't be fixed on-chain — normal distributions should be real sends from the admin wallet.

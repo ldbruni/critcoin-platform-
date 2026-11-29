@@ -19,6 +19,7 @@ const archivedProjectSchema = new mongoose.Schema({
   title: String,
   description: String,
   image: String,
+  rotation: Number, // clockwise display rotation; absent in older archives = 0
   totalReceived: Number,
   createdAt: Date
 }, { _id: false });
@@ -58,12 +59,16 @@ const archivedTransactionSchema = new mongoose.Schema({
   toName: String,
   amount: Number,
   type: String,
+  category: String, // adminGrant only: distribution | bountyPayout
+  bountyId: String, // bountyPayout: matches bounties[].bountyId
+  bountyTitle: String,
   description: String,
   timestamp: Date
 }, { _id: false });
 
 // Schema for archived bounty data
 const archivedBountySchema = new mongoose.Schema({
+  bountyId: String,
   title: String,
   description: String,
   reward: Number,

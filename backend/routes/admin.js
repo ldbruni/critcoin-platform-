@@ -9,6 +9,7 @@ const Post = require("../models/Post");
 const Bounty = require("../models/Bounty");
 const Project = require("../models/Project");
 const Transaction = require("../models/Transaction");
+const { GRANT_CATEGORIES } = Transaction;
 const SystemSettings = require("../models/SystemSettings");
 const Whitelist = require("../models/Whitelist");
 const FeedPost = require("../models/FeedPost");
@@ -87,6 +88,33 @@ const authenticateAdmin = async (req, res, next) => {
     console.error('Admin authentication error:', error);
     return res.status(403).json({ error: 'Authentication failed' });
   }
+};
+
+// The bountyPayout grants that paid out each bounty, as { bountyId -> payouts }.
+// A payout is an adminGrant like any other; this only reads its tag.
+const payoutsByBounty = async (bountyIds) => {
+  const grants = await Transaction.find({ type: 'adminGrant', category: 'bountyPayout', bountyId: { $in: bountyIds } })
+    .sort({ timestamp: 1 }).lean();
+  const profiles = await Profile.find({ wallet: { $in: grants.map((g) => g.toWallet) } }).select("wallet name").lean();
+  const names = new Map(profiles.map((p) => [p.wallet.toLowerCase(), p.name]));
+
+  const byBounty = new Map();
+  for (const g of grants) {
+    const key = String(g.bountyId);
+    if (!byBounty.has(key)) byBounty.set(key, []);
+    byBounty.get(key).push({
+      name: names.get(g.toWallet) || `${g.toWallet.slice(0, 6)}...${g.toWallet.slice(-4)}`,
+      amount: g.amount,
+      timestamp: g.timestamp,
+      txHash: g.txHash
+    });
+  }
+  return byBounty;
+};
+
+const withPayouts = async (bounties) => {
+  const byBounty = await payoutsByBounty(bounties.map((b) => b._id));
+  return bounties.map((b) => ({ ...b.toObject(), payouts: byBounty.get(String(b._id)) || [] }));
 };
 
 // Rate limiting for admin endpoints - temporarily disabled
@@ -342,7 +370,7 @@ router.get("/bounties/:adminWallet", adminRateLimit, [
 
   try {
     const bounties = await Bounty.find().sort({ createdAt: -1 });
-    res.json(bounties);
+    res.json(await withPayouts(bounties));
   } catch (err) {
     console.error("Bounties fetch error:", err);
     res.status(500).send("Server error");
@@ -520,6 +548,103 @@ router.get("/deploy/roster/:adminWallet", [
   } catch (err) {
     console.error("Deploy roster error:", err);
     res.status(500).json({ error: "Failed to load the deploy roster" });
+  }
+});
+
+// Site balance vs on-chain balance for every active profile, for the checklist's
+// balance columns. Site balances come from lib/balances.js, the same figures
+// students see; on-chain balances are summed from the Etherscan transfer list
+// (chainSync.balanceCheck), never from an RPC. Read-only: a difference is
+// shown to the admin, never corrected.
+router.get("/deploy/balances/:adminWallet", [
+  param('adminWallet').isEthereumAddress().withMessage('Invalid wallet address')
+], authenticateAdminGET, async (req, res) => {
+  try {
+    let chainError = null;
+    let transfers = null;
+    if (!chainSync.isConfigured()) {
+      chainError = "ETHERSCAN_API_KEY is not set on the server";
+    } else {
+      try {
+        transfers = await chainSync.fetchAllTransfers();
+      } catch (err) {
+        chainError = err.message;
+      }
+    }
+
+    const { rows } = await chainSync.balanceCheck(transfers || []);
+    res.json({
+      chainAvailable: Boolean(transfers),
+      chainError,
+      rows: transfers ? rows : rows.map((r) => ({ ...r, chainBalance: null, drift: null })),
+      checkedAt: new Date().toISOString()
+    });
+  } catch (err) {
+    console.error("Deploy balances error:", err);
+    res.status(500).json({ error: "Failed to load balances" });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Admin grants: categorize as distribution or bounty payout
+//
+// Tagging changes only the label. A bountyPayout is still an adminGrant: it
+// counts toward balance and never toward investments, the leaderboard or the
+// 24-hour stats. The sync never updates an existing row, so tags survive it.
+//
+//   GET  /grants/:adminWallet   every adminGrant, newest first
+//   POST /grants/category       { transactionId, category, bountyId? }
+// ---------------------------------------------------------------------------
+router.get("/grants/:adminWallet", [
+  param('adminWallet').isEthereumAddress().withMessage('Invalid wallet address')
+], authenticateAdminGET, async (req, res) => {
+  try {
+    const grants = await Transaction.find({ type: 'adminGrant' }).sort({ timestamp: -1 }).lean();
+    const profiles = await Profile.find({ wallet: { $in: grants.map((g) => g.toWallet) } }).select("wallet name").lean();
+    const names = new Map(profiles.map((p) => [p.wallet.toLowerCase(), p.name]));
+    res.json(grants.map((g) => ({
+      _id: g._id,
+      txHash: g.txHash,
+      hashFabricated: g.hashFabricated,
+      toWallet: g.toWallet,
+      toName: names.get(g.toWallet) || null,
+      amount: g.amount,
+      timestamp: g.timestamp,
+      category: g.category || 'distribution',
+      bountyId: g.bountyId || null
+    })));
+  } catch (err) {
+    console.error("Grants fetch error:", err);
+    res.status(500).json({ error: "Failed to fetch admin grants" });
+  }
+});
+
+router.post("/grants/category", authenticateAdmin, async (req, res) => {
+  const { transactionId, category, bountyId } = req.body;
+
+  if (!GRANT_CATEGORIES.includes(category)) {
+    return res.status(400).json({ error: `Category must be one of: ${GRANT_CATEGORIES.join(', ')}` });
+  }
+  try {
+    const update = { category, bountyId: null };
+    if (category === 'bountyPayout' && bountyId) {
+      if (!(await Bounty.exists({ _id: bountyId }))) {
+        return res.status(404).json({ error: "Bounty not found" });
+      }
+      update.bountyId = bountyId;
+    }
+
+    const grant = await Transaction.findOneAndUpdate(
+      { _id: transactionId, type: 'adminGrant' },
+      { $set: update },
+      { new: true }
+    );
+    if (!grant) return res.status(404).json({ error: "Admin grant not found" });
+    res.json({ grant });
+  } catch (err) {
+    if (err.name === 'CastError') return res.status(400).json({ error: "Invalid id" });
+    console.error("Grant category error:", err);
+    res.status(500).json({ error: "Failed to update grant category" });
   }
 });
 
@@ -1035,8 +1160,8 @@ router.get("/public/bounties", async (req, res) => {
       crossedOut: { $ne: true }
     }).sort({ createdAt: -1 });
     console.log(`🎯 Found ${bounties.length} public bounties`);
-    
-    res.json(bounties);
+
+    res.json(await withPayouts(bounties));
   } catch (err) {
     console.error("❌ Public bounties fetch error:", err);
     res.status(500).send("Failed to fetch bounties");
@@ -1044,3 +1169,5 @@ router.get("/public/bounties", async (req, res) => {
 });
 
 module.exports = router;
+// Shared so other routers can allow the admin through the same signed-message check.
+module.exports.authenticateAdmin = authenticateAdmin;

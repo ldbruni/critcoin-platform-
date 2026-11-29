@@ -7,6 +7,7 @@ const Transaction = require("../models/Transaction");
 const { REAL_TX_HASH } = require("../models/Transaction");
 const { isWhitelisted, NOT_WHITELISTED_MESSAGE } = require("../lib/whitelist");
 const { uploadImage } = require("../lib/images");
+const { authenticateAdmin } = require("./admin");
 const multer = require("multer");
 const path = require("path");
 const fs = require("fs");
@@ -61,6 +62,7 @@ router.get("/leaderboard/top", async (req, res) => {
             _id: project._id,
             title: project.title,
             image: project.image,
+            rotation: project.rotation,
             totalReceived: project.totalReceived,
             authorName: displayName,
             authorPhoto: profile?.photo,
@@ -189,6 +191,7 @@ router.post("/", upload.single('image'), async (req, res) => {
       project.title = title;
       project.description = description || "";
       project.image = imageUrl;
+      project.rotation = 0; // a rotation belongs to the photo it was set on
       project.updatedAt = new Date();
       await project.save();
     } else {
@@ -206,6 +209,45 @@ router.post("/", upload.single('image'), async (req, res) => {
     res.json(project);
   } catch (err) {
     console.error("Project submission error:", err);
+    res.status(500).send("Database error");
+  }
+});
+
+// POST set a project image's display rotation
+// The owner is checked the same way as a submission edit (claimed wallet +
+// roster); anyone else must pass the admin signed-message check.
+const ROTATIONS = [0, 90, 180, 270];
+
+router.post("/:id/rotation", async (req, res, next) => {
+  const rotation = Number(req.body.rotation);
+  if (!ROTATIONS.includes(rotation)) {
+    return res.status(400).send("Rotation must be 0, 90, 180 or 270");
+  }
+
+  try {
+    const project = await Project.findById(req.params.id);
+    if (!project) return res.status(404).send("Project not found");
+    req.project = project;
+
+    const wallet = (req.body.wallet || "").toLowerCase();
+    if (wallet && wallet === project.authorWallet.toLowerCase()) {
+      if (!(await isWhitelisted(wallet))) {
+        return res.status(403).send(NOT_WHITELISTED_MESSAGE);
+      }
+      return next();
+    }
+    return authenticateAdmin(req, res, next);
+  } catch (err) {
+    console.error("Rotation lookup error:", err);
+    res.status(500).send("Database error");
+  }
+}, async (req, res) => {
+  try {
+    req.project.rotation = Number(req.body.rotation);
+    await req.project.save();
+    res.json({ _id: req.project._id, rotation: req.project.rotation });
+  } catch (err) {
+    console.error("Rotation save error:", err);
     res.status(500).send("Database error");
   }
 });

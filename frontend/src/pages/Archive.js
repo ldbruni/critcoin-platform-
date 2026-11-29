@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useParams, useSearchParams, Link } from "react-router-dom";
 import ThemeScope from "../theme/ThemeScope";
 import FeedGrid, { FeedPostViewer } from "../components/FeedGrid";
+import { projectImageUrl } from "../utils/cloudinary";
 
 const API_URL = process.env.REACT_APP_API_URL
   ? `${process.env.REACT_APP_API_URL}/api/archive`
@@ -559,7 +560,7 @@ export default function Archive() {
 
                     {project.image && (
                       <img
-                        src={project.image}
+                        src={projectImageUrl(project)}
                         alt={project.title}
                         style={{
                           width: "100%",
@@ -654,7 +655,7 @@ export default function Archive() {
 
                             {fullProject?.image && (
                               <img
-                                src={fullProject.image}
+                                src={projectImageUrl(fullProject)}
                                 alt={entry.title}
                                 style={{
                                   width: "100%",
@@ -1053,7 +1054,7 @@ export default function Archive() {
                           fontWeight: "bold",
                           fontSize: "0.85rem"
                         }}>
-                          {getTypeIcon(tx.type)} {tx.type?.replace('_', ' ') || 'transfer'}
+                          {getTypeIcon(tx.type)} {tx.category === 'bountyPayout' ? 'bounty payout' : (tx.type?.replace('_', ' ') || 'transfer')}
                         </span>
 
                         <span style={{ color: "var(--text-body, #333)" }} title={tx.fromWallet}>

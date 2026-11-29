@@ -442,6 +442,7 @@ router.post("/create", authenticateAdmin, async (req, res) => {
       title: p.title,
       description: p.description,
       image: p.image,
+      rotation: p.rotation || 0,
       totalReceived: p.totalReceived || 0,
       createdAt: p.createdAt
     }));
@@ -457,6 +458,9 @@ router.post("/create", authenticateAdmin, async (req, res) => {
       comments: buildCommentTree(p._id.toString())
     }));
 
+    // Bounty titles for bountyPayout grants, resolved at snapshot time like names
+    const bountyTitles = Object.fromEntries(bounties.map(b => [String(b._id), b.title]));
+
     // Archive transactions
     const archivedTransactions = transactions.map(t => ({
       txHash: t.txHash,
@@ -466,12 +470,16 @@ router.post("/create", authenticateAdmin, async (req, res) => {
       toName: t.toWallet === 'system' ? 'System' : (profileMap[t.toWallet?.toLowerCase()] || 'Unknown'),
       amount: t.amount,
       type: t.type,
+      category: t.category,
+      bountyId: t.bountyId ? String(t.bountyId) : undefined,
+      bountyTitle: t.bountyId ? bountyTitles[String(t.bountyId)] : undefined,
       description: t.description,
       timestamp: t.timestamp
     }));
 
     // Archive bounties
     const archivedBounties = bounties.map(b => ({
+      bountyId: String(b._id),
       title: b.title,
       description: b.description,
       reward: b.reward,

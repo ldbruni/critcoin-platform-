@@ -6,6 +6,9 @@ const projectSchema = new mongoose.Schema({
   title: { type: String, required: true },
   description: { type: String },
   image: { type: String, required: true }, // filename of uploaded image
+  // Clockwise display rotation, applied on delivery as a Cloudinary angle
+  // transformation. The stored file is never changed.
+  rotation: { type: Number, enum: [0, 90, 180, 270], default: 0 },
   totalReceived: { type: Number, default: 0 }, // total CritCoin received
   archived: { type: Boolean, default: false }, // admin can archive projects
   createdAt: { type: Date, default: Date.now },

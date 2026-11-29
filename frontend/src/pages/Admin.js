@@ -96,6 +96,10 @@ export default function Admin() {
   const [gasStatus, setGasStatus] = useState({}); // wallet -> { state, hash, error }
   const [gasRunning, setGasRunning] = useState(false);
   const [gasMessage, setGasMessage] = useState(null); // { tone, text }
+  const [balanceCheck, setBalanceCheck] = useState(null); // { rows, chainAvailable, chainError, checkedAt }
+  const [balanceLoading, setBalanceLoading] = useState(false);
+  const [balanceSort, setBalanceSort] = useState(null); // { key: "site" | "chain", dir: 1 | -1 }
+  const [grants, setGrants] = useState(null);
   const [reconcile, setReconcile] = useState(null);
   const [reconcileLoading, setReconcileLoading] = useState(false);
 
@@ -137,13 +141,16 @@ export default function Admin() {
       if (activeTab === "profiles") fetchProfiles();
       if (activeTab === "posts") fetchPosts();
       if (activeTab === "feed") fetchFeedAdmin();
-      if (activeTab === "bounties") fetchBounties();
+      if (activeTab === "bounties") { fetchBounties(); fetchGrants(); }
       if (activeTab === "projects") fetchProjects();
       if (activeTab === "whitelist") fetchWhitelist();
       if (activeTab === "predictions") fetchSettings();
       if (activeTab === "pages") fetchPageVisibilityAdmin();
       if (activeTab === "semester") fetchSemesterArchives();
-      if (activeTab === "deploy") fetchDeployRoster().then((students) => students && fetchGasBalances(students));
+      if (activeTab === "deploy") {
+        fetchDeployRoster().then((students) => students && fetchGasBalances(students));
+        fetchBalanceCheck();
+      }
       if (activeTab === "reconcile") fetchReconcile();
       if (activeTab === "chainsync") fetchChainSyncStatus();
     }
@@ -362,6 +369,38 @@ export default function Admin() {
       alert('Failed to fetch bounties. Please check your wallet connection.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  // Admin grants, for tagging bounty payouts. A tag changes only the label: a
+  // bounty payout is still an adminGrant, never an investment.
+  const fetchGrants = async () => {
+    try {
+      const res = await fetchWithSignature(`${API.admin}/grants/${wallet}`, 'admin_get_grants');
+      const data = await res.json();
+      if (!res.ok) return alert(`Admin grants error: ${data.error}`);
+      setGrants(data);
+    } catch (err) {
+      console.error("Grants fetch error:", err);
+      alert('Failed to fetch admin grants.');
+    }
+  };
+
+  const handleGrantCategory = async (grant, category, bountyId) => {
+    try {
+      const res = await postWithSignature(`${API.admin}/grants/category`, 'admin_post_grants_category', {
+        transactionId: grant._id,
+        category,
+        bountyId: category === "bountyPayout" ? bountyId || null : null
+      });
+      const data = await res.json();
+      if (!res.ok) return alert(`Couldn't tag the grant: ${data.error}`);
+      setGrants((prev) => prev.map((g) => g._id === grant._id
+        ? { ...g, category: data.grant.category, bountyId: data.grant.bountyId || null }
+        : g));
+    } catch (err) {
+      console.error("Grant category error:", err);
+      alert('Failed to tag the grant.');
     }
   };
 
@@ -702,6 +741,22 @@ export default function Admin() {
       console.error("Deploy roster fetch error:", err);
       setDeployMessage({ tone: "negative", text: "Failed to load the deploy roster." });
       return null;
+    }
+  };
+
+  // Site balance (the ledger, same figures students see) vs on-chain balance
+  // (summed from Etherscan transfers, server-side; no RPC, no balanceOf).
+  const fetchBalanceCheck = async () => {
+    setBalanceLoading(true);
+    try {
+      const res = await fetchWithSignature(`${API.admin}/deploy/balances/${wallet}`, 'admin_get_deploy_balances');
+      const data = await res.json();
+      setBalanceCheck(res.ok ? data : { rows: [], chainAvailable: false, chainError: data.error });
+    } catch (err) {
+      console.error("Balance check error:", err);
+      setBalanceCheck({ rows: [], chainAvailable: false, chainError: "Failed to load balances." });
+    } finally {
+      setBalanceLoading(false);
     }
   };
 
@@ -1736,6 +1791,11 @@ export default function Admin() {
                     }}>
                       <div><strong>{bounty.title}</strong></div>
                       <div style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>{bounty.description}</div>
+                      {(grants || []).filter((g) => g.category === "bountyPayout" && g.bountyId === bounty._id).map((g) => (
+                        <div key={g._id} style={{ fontSize: "0.8rem", color: "var(--status-positive)" }}>
+                          Paid {g.toName || g.toWallet}: {g.amount.toLocaleString()} CC · <TxLink hash={g.txHash} fabricated={g.hashFabricated} />
+                        </div>
+                      ))}
                     </div>
                     <span style={{ fontWeight: "bold", color: "var(--status-positive)" }}>
                       {bounty.reward} CC
@@ -1803,6 +1863,64 @@ export default function Admin() {
                   </div>
                 </div>
               ))}
+            </div>
+          )}
+
+          {/* Admin grants: tag bounty payouts. Imported as distribution; re-tagging
+              changes only the label, and the sync never resets it. */}
+          <h3 style={{ marginTop: "2rem" }}>🎁 Admin grants</h3>
+          <p style={{ color: "var(--text-muted)", fontSize: "0.9rem" }}>
+            Every send from the admin wallet arrives here as a distribution. Tag the ones that paid out a bounty;
+            they then show on the bounty and in the Explorer as "Bounty payout". A payout is still a grant: it counts
+            toward balance only, never toward investments or the leaderboard.
+          </p>
+          {!grants ? (
+            <p style={{ color: "var(--text-muted)" }}>Loading admin grants…</p>
+          ) : grants.length === 0 ? (
+            <p style={{ color: "var(--text-muted)" }}>No admin grants imported yet.</p>
+          ) : (
+            <div style={{ overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.9rem" }}>
+                <thead>
+                  <tr style={{ backgroundColor: "var(--surface-muted)", textAlign: "left" }}>
+                    {["Date", "Recipient", "Amount", "Transaction", "Category", "Bounty"].map((h) => (
+                      <th key={h} style={{ padding: "0.5rem", border: "1px solid var(--surface-card-border)" }}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {grants.map((g) => {
+                    const cell = { padding: "0.5rem", border: "1px solid var(--surface-card-border)" };
+                    const isPayout = g.category === "bountyPayout";
+                    const bountyKnown = !g.bountyId || bounties.some((b) => b._id === g.bountyId);
+                    return (
+                      <tr key={g._id}>
+                        <td style={cell}>{new Date(g.timestamp).toLocaleString()}</td>
+                        <td style={cell}>{g.toName || <AddressLink address={g.toWallet} />}</td>
+                        <td style={cell}>{g.amount.toLocaleString()} CC</td>
+                        <td style={cell}><TxLink hash={g.txHash} fabricated={g.hashFabricated} /></td>
+                        <td style={cell}>
+                          <select value={g.category} onChange={(e) => handleGrantCategory(g, e.target.value, g.bountyId)}>
+                            <option value="distribution">Distribution</option>
+                            <option value="bountyPayout">Bounty payout</option>
+                          </select>
+                        </td>
+                        <td style={cell}>
+                          {isPayout ? (
+                            <select value={g.bountyId || ""} onChange={(e) => handleGrantCategory(g, "bountyPayout", e.target.value)}>
+                              <option value="">(no bounty linked)</option>
+                              {!bountyKnown && <option value={g.bountyId}>(deleted bounty)</option>}
+                              {bounties.map((b) => (
+                                <option key={b._id} value={b._id}>{b.title} ({b.reward} CC)</option>
+                              ))}
+                            </select>
+                          ) : "—"}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
         </div>
@@ -2415,6 +2533,22 @@ export default function Admin() {
         const targetValid = Boolean(parseEthOrNull(gasTarget));
         const topUps = gasTopUps();
         const topUpTotal = topUps.reduce((sum, s) => sum.add(s.topUp), ethers.BigNumber.from(0));
+        const balanceOf = new Map((balanceCheck?.rows || []).map((r) => [r.wallet, r]));
+        const sortValue = (s) => {
+          const b = balanceOf.get(s.wallet);
+          const v = b && (balanceSort.key === "site" ? b.dbBalance : b.chainBalance);
+          return typeof v === "number" ? v : null;
+        };
+        // Rows without a figure (the admin wallet, chain unavailable) sort last.
+        const rows = !balanceSort ? students : [...students].sort((a, b) => {
+          const x = sortValue(a), y = sortValue(b);
+          if (x === null || y === null) return (x === null) - (y === null);
+          return (x - y) * balanceSort.dir;
+        });
+        const sortBy = (key) => setBalanceSort((prev) =>
+          prev?.key === key ? { key, dir: -prev.dir } : { key, dir: -1 });
+        const sortArrow = (key) => balanceSort?.key === key ? (balanceSort.dir === -1 ? " ▼" : " ▲") : " ↕";
+        const mismatchCount = (balanceCheck?.rows || []).filter((r) => r.drift).length;
 
         return (
           <div style={{ padding: "2rem", maxWidth: "900px", margin: "0 auto" }}>
@@ -2521,15 +2655,35 @@ export default function Admin() {
               <p style={{ color: "var(--text-muted)" }}>Loading active profiles…</p>
             ) : (
               <div style={{ overflowX: "auto", marginTop: "1rem" }}>
-                <p style={{ fontSize: "0.9rem", color: "var(--text-muted)" }}>
-                  {students.length} active profile{students.length === 1 ? "" : "s"}
-                </p>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", alignItems: "center", fontSize: "0.9rem", color: "var(--text-muted)" }}>
+                  <span>{students.length} active profile{students.length === 1 ? "" : "s"}</span>
+                  <button onClick={fetchBalanceCheck} disabled={balanceLoading} style={button(!balanceLoading)}>
+                    {balanceLoading ? "Loading balances…" : "Refresh balances"}
+                  </button>
+                  {balanceCheck?.checkedAt && <span>Balances as of {new Date(balanceCheck.checkedAt).toLocaleTimeString()}</span>}
+                  {balanceCheck?.chainAvailable && (
+                    <span style={{ color: mismatchCount ? "var(--status-warning)" : "var(--status-positive)" }}>
+                      {mismatchCount ? `⚠ ${mismatchCount} mismatch${mismatchCount === 1 ? "" : "es"}` : "✓ Site and chain agree"}
+                    </span>
+                  )}
+                </div>
+                {balanceCheck && !balanceCheck.chainAvailable && (
+                  <p style={{ fontSize: "0.85rem", color: "var(--status-warning)" }}>
+                    On-chain balances unavailable: {balanceCheck.chainError}
+                  </p>
+                )}
                 <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.9rem" }}>
                   <thead>
                     <tr style={{ backgroundColor: "var(--surface-muted)", textAlign: "left" }}>
                       <th style={cell}></th>
                       <th style={cell}>Student</th>
                       <th style={cell}>Wallet</th>
+                      <th style={{ ...cell, cursor: "pointer" }} onClick={() => sortBy("site")} title="Sort by site balance">
+                        Site balance{sortArrow("site")}
+                      </th>
+                      <th style={{ ...cell, cursor: "pointer" }} onClick={() => sortBy("chain")} title="Sort by on-chain balance">
+                        On-chain{sortArrow("chain")}
+                      </th>
                       <th style={cell}>Granted this semester</th>
                       <th style={cell}>Deploy status</th>
                       <th style={cell}>ETH</th>
@@ -2538,7 +2692,8 @@ export default function Admin() {
                     </tr>
                   </thead>
                   <tbody>
-                    {students.map((s) => {
+                    {rows.map((s) => {
+                      const bal = balanceOf.get(s.wallet);
                       const row = deployStatus[s.wallet];
                       const awaitingSync = row?.state === "sent" && !s.grantHashes.includes(row.hash?.toLowerCase());
                       const gasRow = gasStatus[s.wallet];
@@ -2556,6 +2711,20 @@ export default function Admin() {
                           </td>
                           <td style={cell}>{s.name}</td>
                           <td style={cell}><AddressLink address={s.wallet} /></td>
+                          <td style={cell}>{bal ? `${bal.dbBalance.toLocaleString()} CC` : "—"}</td>
+                          <td style={cell}>
+                            {bal && bal.chainBalance !== null ? (
+                              <>
+                                {bal.chainBalance.toLocaleString()} CC
+                                {bal.drift !== 0 && (
+                                  <div style={{ color: "var(--status-warning)", fontSize: "0.8rem" }}>
+                                    ⚠ site is {Math.abs(bal.drift).toLocaleString()} {bal.drift > 0 ? "higher" : "lower"}. Usually the sync
+                                    hasn't imported a recent transfer yet; check again after the next sync.
+                                  </div>
+                                )}
+                              </>
+                            ) : "—"}
+                          </td>
                           <td style={cell}>
                             {s.isAdmin
                               ? <span style={{ color: "var(--text-muted)" }}>admin wallet</span>
