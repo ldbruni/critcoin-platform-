@@ -19,6 +19,7 @@ const { ethers } = require('ethers');
 const chain = require("../lib/chain");
 const { getBalances } = require("../lib/balances");
 const chainSync = require("../lib/chainSync");
+const recategorize = require("../lib/recategorize");
 const { TOGGLEABLE_PAGES, getPageVisibility, setPageVisible } = require("../lib/pageVisibility");
 
 // Admin authentication middleware with signature verification
@@ -828,6 +829,32 @@ router.post("/ledger/adjust", authenticateAdmin, async (req, res) => {
     res.status(500).json({ error: "Failed to record adjustment" });
   }
 });
+
+// ---------------------------------------------------------------------------
+// Recategorize manual adjustments as investments (see lib/recategorize.js)
+//
+// Preview writes nothing; commit writes exactly what the preview showed.
+//   POST /recategorize/preview      { ids, investor?, recipient?, project?, amount? }
+//   POST /recategorize/commit       same body
+//   POST /recategorize/undo/preview { transactionId }
+//   POST /recategorize/undo/commit  { transactionId }
+// ---------------------------------------------------------------------------
+const recategorizeRoute = (fn, label) => async (req, res) => {
+  try {
+    res.json(await fn(req.body));
+  } catch (err) {
+    if (err instanceof recategorize.RecategorizeError) {
+      return res.status(err.status).json({ error: err.message });
+    }
+    console.error(`${label} error:`, err);
+    res.status(500).json({ error: `${label} failed` });
+  }
+};
+
+router.post("/recategorize/preview", authenticateAdmin, recategorizeRoute(recategorize.planRecategorize, "Recategorize preview"));
+router.post("/recategorize/commit", authenticateAdmin, recategorizeRoute(recategorize.commitRecategorize, "Recategorize"));
+router.post("/recategorize/undo/preview", authenticateAdmin, recategorizeRoute(recategorize.planUndo, "Undo preview"));
+router.post("/recategorize/undo/commit", authenticateAdmin, recategorizeRoute(recategorize.commitUndo, "Undo recategorization"));
 
 // GET all projects for admin management
 router.get("/projects/:adminWallet", adminRateLimit, [

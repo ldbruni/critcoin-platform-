@@ -50,6 +50,18 @@ between students.
 | `adminGrant` | Sync from Chain — a real send from the admin wallet ([HANDOFF.md](HANDOFF.md) §13) | real hash |
 | `manualAdjustment` | Admin manual adjustment | `null` |
 
+### Admin-recorded investments
+
+A manual adjustment the admin has **recategorized as an investment** (Explorer,
+[HANDOFF.md](HANDOFF.md) §13) is archived as an ordinary `project_tip`: it
+counts toward `totalCritCoinTransferred` and its project's `totalReceived`
+like any investment. It is marked **`offChain: true`** with `txHash: null`, and
+carries **`recategorized`**: `fromType` (`manualAdjustment`), `originalIds` (the
+replaced adjustment ids, as strings), `originalNotes`, and `at` (when it was
+recategorized). The full original documents kept live for Undo are not
+archived. Older archives have neither field. The Archive Explorer tab labels
+the row "recorded by admin".
+
 Each archived `adminGrant` also carries its **`category`**: `distribution`, or
 `bountyPayout` once the admin has tagged it (grants stored before the field
 existed are archived as `distribution`). A bounty payout's link is archived as

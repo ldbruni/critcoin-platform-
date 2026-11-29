@@ -63,7 +63,19 @@ const archivedTransactionSchema = new mongoose.Schema({
   bountyId: String, // bountyPayout: matches bounties[].bountyId
   bountyTitle: String,
   description: String,
-  timestamp: Date
+  timestamp: Date,
+  // A project_tip the admin recorded off-chain by recategorizing manual
+  // adjustment(s). Absent on everything else and in older archives.
+  offChain: Boolean,
+  recategorized: {
+    type: new mongoose.Schema({
+      fromType: String,
+      originalIds: [String],
+      originalNotes: [String],
+      at: Date
+    }, { _id: false }),
+    default: undefined
+  }
 }, { _id: false });
 
 // Schema for archived bounty data

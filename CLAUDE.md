@@ -13,9 +13,10 @@
   sends are `project_tip` on the recipient's active-critique submission;
   everything else is skipped and reported. Never create a profile or guess a
   project to make a transfer fit.
-- **Off-chain rows are labelled exceptions.** The only one is the admin's
-  `manualAdjustment`. Don't add new ways to write balance rows that bypass the
-  import.
+- **Off-chain rows are labelled exceptions.** There are two: the admin's
+  `manualAdjustment`, and an investment the admin recategorized from manual
+  adjustment(s) (`project_tip`, `offChain: true`, `backend/lib/recategorize.js`).
+  Don't add new ways to write balance rows that bypass the import.
 - **Mismatches are reported, not forced.** After a sync, ledger vs chain
   differences are listed for a human. Never write a balancing row or send a
   transaction just to make the numbers agree.

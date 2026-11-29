@@ -15,7 +15,9 @@
 //
 // The sync only ever inserts. An existing row is never updated, so a grant the
 // admin has re-tagged (category `bountyPayout`, bountyId) keeps its tag on
-// every later run.
+// every later run. Investments the admin recorded off-chain (`offChain: true`,
+// txHash null, lib/recategorize.js) have no transfer behind them, so the sync
+// never matches, overwrites or duplicates them.
 
 const Transaction = require("../models/Transaction");
 const Profile = require("../models/Profiles");
@@ -185,11 +187,29 @@ async function balanceCheck(transfers) {
     chain.set(t.from, (chain.get(t.from) || 0) - t.amount);
   }
 
+  // Investments the admin recorded off-chain (recategorized manual
+  // adjustments, lib/recategorize.js) move ledger balances with no transfer
+  // behind them. Their net is reported so the admin can see why a balance differs.
+  const wallets = students.map((p) => p.wallet.toLowerCase());
+  const recorded = new Map();
+  const offChainRows = await Transaction.find({
+    offChain: true,
+    type: "project_tip",
+    $or: [{ fromWallet: { $in: wallets } }, { toWallet: { $in: wallets } }]
+  }).select("fromWallet toWallet amount").lean();
+  for (const r of offChainRows) {
+    recorded.set(r.toWallet, (recorded.get(r.toWallet) || 0) + r.amount);
+    recorded.set(r.fromWallet, (recorded.get(r.fromWallet) || 0) - r.amount);
+  }
+
   const rows = students.map((p) => {
     const wallet = p.wallet.toLowerCase();
     const db = ledger.get(wallet).balance;
     const onChain = chain.get(wallet) || 0;
-    return { wallet, name: p.name, dbBalance: db, chainBalance: onChain, drift: db - onChain };
+    return {
+      wallet, name: p.name, dbBalance: db, chainBalance: onChain, drift: db - onChain,
+      adminRecorded: recorded.get(wallet) || 0
+    };
   });
   return { rows, mismatches: rows.filter((r) => r.drift !== 0) };
 }

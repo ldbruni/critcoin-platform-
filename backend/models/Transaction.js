@@ -41,6 +41,22 @@ const transactionSchema = new mongoose.Schema({
   },
   // The Bounty a `bountyPayout` grant paid out. Optional.
   bountyId: { type: mongoose.Schema.Types.ObjectId, ref: 'Bounty', default: undefined },
+  // True on an investment the admin recorded off-chain by recategorizing
+  // manualAdjustment row(s) (lib/recategorize.js). txHash stays null; the
+  // Explorer shows "Recorded by admin". The chain sync never touches it.
+  offChain: { type: Boolean, default: undefined },
+  // Audit trail for a recategorized investment. `originals` holds the full
+  // manualAdjustment documents it replaced, so Undo can restore them exactly.
+  recategorized: {
+    type: new mongoose.Schema({
+      fromType: String,                 // always 'manualAdjustment'
+      originalIds: [mongoose.Schema.Types.ObjectId],
+      originalNotes: [String],
+      originals: [mongoose.Schema.Types.Mixed],
+      at: Date                          // when it was recategorized
+    }, { _id: false }),
+    default: undefined
+  },
   description: { type: String }, // Description of the transaction
   relatedId: { type: String }, // ID of related post/project/etc
   blockNumber: { type: Number }, // For blockchain integration

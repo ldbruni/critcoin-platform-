@@ -2,6 +2,9 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { AddressLink, TxLink } from "../components/ChainLink";
+import RecategorizeDialog from "../components/RecategorizeDialog";
+
+const ADMIN_WALLET = process.env.REACT_APP_ADMIN_WALLET?.toLowerCase() || "0xc69c361d300aeaad0aee95bd1c753e62298f92e9";
 
 const API = {
   explorer: process.env.REACT_APP_API_URL ? `${process.env.REACT_APP_API_URL}/api/explorer` : "http://localhost:3001/api/explorer",
@@ -21,6 +24,26 @@ export default function Explorer() {
     to: ""
   });
   const [selectedTransaction, setSelectedTransaction] = useState(null);
+  // Admin-only recategorize/undo dialog: { mode: "recategorize" | "undo", tx }
+  const [dialog, setDialog] = useState(null);
+  const [connectedWallet, setConnectedWallet] = useState(null);
+  const isAdmin = connectedWallet === ADMIN_WALLET;
+
+  // Read the connected account without prompting; only the admin gets controls.
+  useEffect(() => {
+    if (!window.ethereum) return;
+    const update = (accounts) => setConnectedWallet(accounts?.[0]?.toLowerCase() || null);
+    window.ethereum.request({ method: "eth_accounts" }).then(update).catch(() => {});
+    window.ethereum.on?.("accountsChanged", update);
+    return () => window.ethereum.removeListener?.("accountsChanged", update);
+  }, []);
+
+  const afterDialog = () => {
+    setDialog(null);
+    setSelectedTransaction(null);
+    fetchTransactions();
+    fetchStats();
+  };
 
   useEffect(() => {
     fetchTransactions();
@@ -385,6 +408,17 @@ export default function Explorer() {
                   fontWeight: "bold"
                 }}>
                   {getTxLabel(tx)}
+                  {tx.offChain && (
+                    <div style={{ fontWeight: "normal", fontSize: "0.75rem", color: "var(--text-muted)" }}>Recorded by admin</div>
+                  )}
+                  {isAdmin && tx.type === 'manualAdjustment' && (
+                    <button
+                      onClick={() => setDialog({ mode: "recategorize", tx })}
+                      style={{ display: "block", marginTop: "0.25rem", padding: "0.15rem 0.4rem", fontSize: "0.7rem", fontWeight: "normal", background: "none", color: "var(--primary-blue)", border: "1px solid var(--primary-blue)", borderRadius: "3px", cursor: "pointer" }}
+                    >
+                      Recategorize as investment
+                    </button>
+                  )}
                 </span>
                 
                 <div style={{ display: "flex", alignItems: "center", minWidth: 0 }}>
@@ -531,11 +565,15 @@ export default function Explorer() {
             <div style={{ marginBottom: "1rem" }}>
               <strong>Transaction Hash:</strong><br />
               <span style={{ fontSize: "0.9rem", wordBreak: "break-all", overflowWrap: "anywhere" }}>
-                <TxLink
-                  hash={selectedTransaction.txHash}
-                  fabricated={selectedTransaction.hashFabricated}
-                  short={false}
-                />
+                {selectedTransaction.offChain ? (
+                  <span style={{ opacity: 0.65, fontStyle: "italic" }}>Recorded by admin (no on-chain transaction)</span>
+                ) : (
+                  <TxLink
+                    hash={selectedTransaction.txHash}
+                    fabricated={selectedTransaction.hashFabricated}
+                    short={false}
+                  />
+                )}
               </span>
             </div>
             
@@ -592,6 +630,33 @@ export default function Explorer() {
               </span>
             </div>
             
+            {isAdmin && selectedTransaction.recategorized && (
+              <div style={{ marginBottom: "1rem", padding: "0.75rem", background: "var(--surface-muted)", border: "1px solid var(--surface-card-border)", borderRadius: "6px", fontSize: "0.9rem" }}>
+                <strong>Recategorized</strong> from {selectedTransaction.recategorized.fromType} on{" "}
+                {formatDate(selectedTransaction.recategorized.at)}
+                {(selectedTransaction.recategorized.originalIds || []).map((id, i) => (
+                  <div key={id} style={{ fontSize: "0.8rem", marginTop: "0.25rem" }}>
+                    <code>{id}</code> · {selectedTransaction.recategorized.originalNotes?.[i]}
+                  </div>
+                ))}
+                <button
+                  onClick={() => setDialog({ mode: "undo", tx: selectedTransaction })}
+                  style={{ marginTop: "0.5rem", padding: "0.35rem 0.75rem", backgroundColor: "var(--status-negative)", color: "white", border: "none", borderRadius: "4px", cursor: "pointer" }}
+                >
+                  Undo recategorization
+                </button>
+              </div>
+            )}
+
+            {isAdmin && selectedTransaction.type === 'manualAdjustment' && (
+              <button
+                onClick={() => setDialog({ mode: "recategorize", tx: selectedTransaction })}
+                style={{ marginRight: "0.5rem", padding: "0.5rem 1rem", backgroundColor: "var(--primary-blue)", color: "white", border: "none", borderRadius: "4px", cursor: "pointer" }}
+              >
+                Recategorize as investment
+              </button>
+            )}
+
             <button
               onClick={() => setSelectedTransaction(null)}
               style={{
@@ -607,6 +672,16 @@ export default function Explorer() {
             </button>
           </div>
         </div>
+      )}
+
+      {isAdmin && dialog && (
+        <RecategorizeDialog
+          mode={dialog.mode}
+          tx={dialog.tx}
+          adminWallet={connectedWallet}
+          onClose={() => setDialog(null)}
+          onDone={afterDialog}
+        />
       )}
     </div>
   );

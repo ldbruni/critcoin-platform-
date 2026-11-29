@@ -474,7 +474,14 @@ router.post("/create", authenticateAdmin, async (req, res) => {
       bountyId: t.bountyId ? String(t.bountyId) : undefined,
       bountyTitle: t.bountyId ? bountyTitles[String(t.bountyId)] : undefined,
       description: t.description,
-      timestamp: t.timestamp
+      timestamp: t.timestamp,
+      offChain: t.offChain || undefined,
+      recategorized: t.recategorized ? {
+        fromType: t.recategorized.fromType,
+        originalIds: (t.recategorized.originalIds || []).map(String),
+        originalNotes: t.recategorized.originalNotes,
+        at: t.recategorized.at
+      } : undefined
     }));
 
     // Archive bounties

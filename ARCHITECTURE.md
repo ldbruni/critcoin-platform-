@@ -49,7 +49,12 @@ that ledger.
 4. **Off-chain rows are the exception, and are labelled.** `manualAdjustment`
    (Admin → Sync from Chain → Manual adjustment) fixes mistakes that cannot be
    fixed on-chain; it affects balance only. Normal distributions are real sends
-   from the admin wallet, picked up as `adminGrant`.
+   from the admin wallet, picked up as `adminGrant`. The one other off-chain
+   row is an investment the admin **recategorized** from manual adjustment(s)
+   when students couldn't send on-chain: a `project_tip` with `offChain: true`
+   and `txHash: null`, labelled "Recorded by admin", keeping the originals so
+   it can be undone ([backend/lib/recategorize.js](backend/lib/recategorize.js)).
+   It is made only from existing manual adjustments, never from scratch.
 
 5. **Mismatches are reported, not forced.** After every sync the ledger balance
    of each student is compared with their on-chain balance (the sum of their

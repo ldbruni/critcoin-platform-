@@ -1055,6 +1055,9 @@ export default function Archive() {
                           fontSize: "0.85rem"
                         }}>
                           {getTypeIcon(tx.type)} {tx.category === 'bountyPayout' ? 'bounty payout' : (tx.type?.replace('_', ' ') || 'transfer')}
+                          {tx.offChain && (
+                            <div style={{ fontWeight: "normal", fontSize: "0.75rem", color: "var(--text-muted, #6c757d)" }}>recorded by admin</div>
+                          )}
                         </span>
 
                         <span style={{ color: "var(--text-body, #333)" }} title={tx.fromWallet}>

@@ -67,7 +67,7 @@ All in MongoDB via Mongoose. Wallet addresses are stored lowercase (mostly — s
 | `Post` | `authorWallet`, `content`, `upvotes`, `downvotes`, `votes` (Map), `hidden` | Moderation is `hidden`, not deletion. |
 | `Comment` | `postId`, `authorWallet`, `text`, `parentCommentId`, `upvotes[]`, `downvotes[]`, `archived` | `parentCommentId` gives one level of replies. Votes are arrays of wallets. |
 | `Bounty` | `title`, `description`, `reward`, `status`, `completedBy`, `crossedOut` | **Survives semester clears.** |
-| `Transaction` | `txHash` (**partial** unique — real hash or `null`), `hashFabricated`, `fromWallet`, `toWallet`, `amount`, `type`, `category`, `bountyId`, `description`, `relatedId` | `type`: transfer / project_tip / forum_reward / system / mint / burn / adminGrant / manualAdjustment. `category` (adminGrant only): `distribution` (default; also how a row with no value reads) or `bountyPayout`, with optional `bountyId`. See §11, §13. |
+| `Transaction` | `txHash` (**partial** unique — real hash or `null`), `hashFabricated`, `fromWallet`, `toWallet`, `amount`, `type`, `category`, `bountyId`, `description`, `relatedId` | `type`: transfer / project_tip / forum_reward / system / mint / burn / adminGrant / manualAdjustment. `category` (adminGrant only): `distribution` (default; also how a row with no value reads) or `bountyPayout`, with optional `bountyId`. `offChain` + `recategorized` mark a `project_tip` the admin recorded from manual adjustment(s). See §11, §13. |
 | `Prediction` | `predictorWallet`, `predictedWallet`, `projectNumber`, `archived` | Compound unique on `(predictorWallet, projectNumber)` — one locked prediction per project. |
 | `SystemSettings` | `key`, `value`, `updatedBy` | Key/value store. Live keys: `predictionEnabled2/3/4/5`, `pageVisibility` (`{ prediction, feed }`, missing = visible), `feedRunStart`, `feedRunDays`, `feedDailyTarget`, `feedTimeZone`. |
 | `Whitelist` | `wallet` (unique, lowercase), `label`, `addedBy`, `notes` | The class roster. Consulted on every profile creation, post, comment, project submission and feed post. |
@@ -125,6 +125,7 @@ Deploy (see §12): `GET /deploy/roster/:adminWallet` — the checklist; read-onl
 Admin grants (see §13): `GET /grants/:adminWallet` · `POST /grants/category` `{ transactionId, category, bountyId? }`
 Diagnostics: `GET /reconcile/:adminWallet` — **read-only**, never writes and never sends a transaction
 Chain sync (see §13): `GET /chain-sync/status/:adminWallet` · `GET /chain-sync/preview/:adminWallet?since=&project=` · `POST /chain-sync/commit` · `POST /chain-sync/run` · `POST /ledger/adjust`
+Recategorize (see §13): `POST /recategorize/preview` · `POST /recategorize/commit` `{ ids, investor?, recipient?, project?, amount? }` · `POST /recategorize/undo/preview` · `POST /recategorize/undo/commit` `{ transactionId }`
 
 ---
 
@@ -280,3 +281,12 @@ Every run is idempotent: rows are keyed by real txHash (partial unique index); a
 **Bounty payouts.** Every imported `adminGrant` arrives as `category: distribution`. Admin → Bounties → *Admin grants* lists them (date, recipient, amount, Etherscan link); the admin can re-tag one as `bountyPayout` and link a bounty. The bounty card (public and admin) then lists its payouts, and the Explorer labels the row "Bounty payout". It is still an `adminGrant`: balance only, out of the leaderboard, project totals and 24h stats. The sync only inserts, never updates, so a tag survives every re-run.
 
 **Manual adjustment** (same tab): wallet, ± whole amount, note → one `manualAdjustment` row to/from `system`, `txHash: null`. Balance only; never an investment. For mistakes that can't be fixed on-chain — normal distributions should be real sends from the admin wallet.
+
+**Recategorize as investment** (Explorer, admin wallet connected): turns a manual adjustment that was really an investment into one. Logic: [backend/lib/recategorize.js](backend/lib/recategorize.js). Choose investor, recipient, project (default: the active critique project; credited to the recipient's submission) and amount (default: the adjustment's).
+- **Pair** (−X from the investor, +X to the recipient): merged into one investment, so neither balance changes.
+- **Single +X**: one investment from the chosen investor, whose balance drops by X. If the note is a student's first name, that student is suggested as investor.
+- **Preview** shows the investment, every balance change and the project total; nothing is written until **Confirm**. The write (delete adjustment(s), insert investment, bump `totalReceived`) is one MongoDB transaction.
+- The result is a `project_tip` with `offChain: true`, `txHash: null`, the original adjustment's timestamp, and `recategorized` `{ fromType, originalIds, originalNotes, originals, at }`. It counts everywhere an investment does (project totals, leaderboard, Explorer and 24h stats). The Explorer labels it "Recorded by admin", with no Etherscan link.
+- **Undo** (transaction details → *Undo recategorization*, same preview) deletes it and re-inserts the original adjustments from `originals`, with the same ids, notes and dates.
+- The sync never touches these rows (no txHash, no transfer behind them). The investor's site balance is now lower than on-chain by design; the balance tables say "includes admin-recorded investments" (`adminRecorded` from `chainSync.balanceCheck`).
+- **Don't recategorize double-send corrections.** A ± pair whose note says "double send" reverses a duplicate on-chain investment the sync already imported. It is not an investment.

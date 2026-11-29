@@ -2718,8 +2718,10 @@ export default function Admin() {
                                 {bal.chainBalance.toLocaleString()} CC
                                 {bal.drift !== 0 && (
                                   <div style={{ color: "var(--status-warning)", fontSize: "0.8rem" }}>
-                                    ⚠ site is {Math.abs(bal.drift).toLocaleString()} {bal.drift > 0 ? "higher" : "lower"}. Usually the sync
-                                    hasn't imported a recent transfer yet; check again after the next sync.
+                                    ⚠ site is {Math.abs(bal.drift).toLocaleString()} {bal.drift > 0 ? "higher" : "lower"}.{" "}
+                                    {bal.adminRecorded
+                                      ? `Includes admin-recorded investments (${bal.adminRecorded > 0 ? "+" : ""}${bal.adminRecorded.toLocaleString()} CC on site, not on chain).`
+                                      : "Usually the sync hasn't imported a recent transfer yet; check again after the next sync."}
                                   </div>
                                 )}
                               </>
@@ -2912,7 +2914,7 @@ export default function Admin() {
                   <table style={{ borderCollapse: "collapse", fontSize: "0.85rem" }}>
                     <thead>
                       <tr style={{ backgroundColor: "var(--surface-muted)", textAlign: "left" }}>
-                        <th style={cell}>Student</th><th style={cell}>Ledger</th><th style={cell}>Chain</th><th style={cell}>Drift</th>
+                        <th style={cell}>Student</th><th style={cell}>Ledger</th><th style={cell}>Chain</th><th style={cell}>Drift</th><th style={cell}>Note</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -2921,6 +2923,9 @@ export default function Admin() {
                           <td style={cell}>{r.name}</td><td style={cell}>{r.dbBalance}</td>
                           <td style={cell}>{r.chainBalance}</td>
                           <td style={{ ...cell, color: "var(--status-negative)", fontWeight: "bold" }}>{r.drift}</td>
+                          <td style={cell}>
+                            {r.adminRecorded ? `Includes admin-recorded investments (${r.adminRecorded > 0 ? "+" : ""}${r.adminRecorded})` : ""}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
