@@ -1,4 +1,5 @@
-// Admin-only: recategorize manual adjustment(s) as an investment, or undo it.
+// Admin-only: recategorize manual adjustment(s) as an investment, undo it, or
+// change which project an investment is credited to.
 // Rendered by the Explorer only when the admin wallet is connected; the backend
 // refuses anyone else (ADMIN_WALLET signed-message check).
 //
@@ -31,7 +32,7 @@ async function adminAuth(wallet) {
 
 async function adminPost(path, wallet, data) {
   const { message, signature } = await adminAuth(wallet);
-  const res = await fetch(`${API.admin}/recategorize/${path}`, {
+  const res = await fetch(`${API.admin}/${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...data, adminWallet: wallet, message, signature })
@@ -192,7 +193,7 @@ function RecategorizeForm({ tx, adminWallet, onClose, onDone }) {
     setBusy(true);
     setError("");
     try {
-      const result = await adminPost(path, adminWallet, body());
+      const result = await adminPost(`recategorize/${path}`, adminWallet, body());
       if (path === "commit") onDone();
       else setPreview(result);
     } catch (err) {
@@ -274,7 +275,7 @@ function UndoForm({ tx, adminWallet, onClose, onDone }) {
     setBusy(true);
     setError("");
     try {
-      const result = await adminPost(path, adminWallet, { transactionId: tx._id });
+      const result = await adminPost(`recategorize/${path}`, adminWallet, { transactionId: tx._id });
       if (path === "undo/commit") onDone();
       else setPreview(result);
     } catch (err) {
@@ -306,8 +307,87 @@ function UndoForm({ tx, adminWallet, onClose, onDone }) {
   );
 }
 
+// Re-point an investment at the recipient's submission for another project.
+// Balances never change; only the two project totals.
+function MoveForm({ tx, adminWallet, onClose, onDone }) {
+  const [project, setProject] = useState("");
+  const [preview, setPreview] = useState(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const run = async (path) => {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await adminPost(`investments/move/${path}`, adminWallet, { transactionId: tx._id, projectNumber: Number(project) });
+      if (path === "commit") onDone();
+      else setPreview(result);
+    } catch (err) {
+      if (err.code !== 4001) setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const move = preview?.moves[0];
+  const skip = preview?.skipped[0];
+
+  return (
+    <>
+      <h3 style={{ marginTop: 0 }}>Change project</h3>
+      <div style={{ fontSize: "0.9rem" }}>
+        {tx.fromName} → {tx.toName}: <strong>{tx.amount.toLocaleString()} CC</strong> · {fmtDate(tx.timestamp)}
+        <div style={s.hint}>{tx.description}</div>
+      </div>
+
+      <label style={s.label}>Credit to</label>
+      <select style={s.input} value={project} onChange={(e) => { setProject(e.target.value); setPreview(null); setError(""); }}>
+        <option value="">— choose a project —</option>
+        {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>Project {n}</option>)}
+      </select>
+      <div style={s.hint}>Credited to {tx.toName}'s submission for that project. No balance changes.</div>
+
+      {move && (
+        <div style={s.box}>
+          <div>
+            Project {move.from.projectNumber} “{move.from.title}” → <strong>Project {move.to.projectNumber} “{move.to.title}”</strong>
+          </div>
+          <table style={s.table}>
+            <thead>
+              <tr><th style={s.cell}>Project total</th><th style={s.cell}>Now</th><th style={s.cell}>Change</th><th style={s.cell}>After</th></tr>
+            </thead>
+            <tbody>
+              {preview.projects.map((p) => (
+                <tr key={p._id}>
+                  <td style={s.cell}>Project {p.projectNumber} “{p.title}”</td>
+                  <td style={s.cell}>{p.before.toLocaleString()}</td>
+                  <td style={{ ...s.cell, fontWeight: "bold", color: p.change < 0 ? "var(--status-negative)" : "var(--status-positive)" }}>{fmtSigned(p.change)}</td>
+                  <td style={s.cell}>{p.after.toLocaleString()}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div style={s.hint}>Balances: no change.</div>
+        </div>
+      )}
+      {skip && <div style={s.warn}>⚠ Can't move: {skip.reason}.</div>}
+      {error && <div style={s.error}>{error}</div>}
+
+      <div style={s.buttons}>
+        <button style={s.button("var(--text-muted)")} onClick={onClose} disabled={busy}>Cancel</button>
+        <button style={s.button("var(--primary-blue)", Boolean(project) && !busy)} disabled={!project || busy} onClick={() => run("preview")}>
+          {busy && !preview ? "Working…" : "Preview"}
+        </button>
+        <button style={s.button("var(--status-positive)", Boolean(move) && !busy)} disabled={!move || busy} onClick={() => run("commit")}>
+          Confirm
+        </button>
+      </div>
+    </>
+  );
+}
+
 export default function RecategorizeDialog({ mode, tx, adminWallet, onClose, onDone }) {
-  const Form = mode === "undo" ? UndoForm : RecategorizeForm;
+  const Form = mode === "undo" ? UndoForm : mode === "move" ? MoveForm : RecategorizeForm;
   return (
     <div style={s.overlay}>
       <div style={s.panel}>

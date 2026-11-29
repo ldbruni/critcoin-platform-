@@ -67,7 +67,7 @@ All in MongoDB via Mongoose. Wallet addresses are stored lowercase (mostly — s
 | `Post` | `authorWallet`, `content`, `upvotes`, `downvotes`, `votes` (Map), `hidden` | Moderation is `hidden`, not deletion. |
 | `Comment` | `postId`, `authorWallet`, `text`, `parentCommentId`, `upvotes[]`, `downvotes[]`, `archived` | `parentCommentId` gives one level of replies. Votes are arrays of wallets. |
 | `Bounty` | `title`, `description`, `reward`, `status`, `completedBy`, `crossedOut` | **Survives semester clears.** |
-| `Transaction` | `txHash` (**partial** unique — real hash or `null`), `hashFabricated`, `fromWallet`, `toWallet`, `amount`, `type`, `category`, `bountyId`, `description`, `relatedId` | `type`: transfer / project_tip / forum_reward / system / mint / burn / adminGrant / manualAdjustment. `category` (adminGrant only): `distribution` (default; also how a row with no value reads) or `bountyPayout`, with optional `bountyId`. `offChain` + `recategorized` mark a `project_tip` the admin recorded from manual adjustment(s). See §11, §13. |
+| `Transaction` | `txHash` (**partial** unique — real hash or `null`), `hashFabricated`, `fromWallet`, `toWallet`, `amount`, `type`, `category`, `bountyId`, `description`, `relatedId` | `type`: transfer / project_tip / forum_reward / system / mint / burn / adminGrant / manualAdjustment. `category` (adminGrant only): `distribution` (default; also how a row with no value reads) or `bountyPayout`, with optional `bountyId`. `offChain` + `recategorized` mark a `project_tip` the admin recorded from manual adjustment(s). `projectMoves` is the audit trail of a `project_tip` moved to another project. See §11, §13. |
 | `Prediction` | `predictorWallet`, `predictedWallet`, `projectNumber`, `archived` | Compound unique on `(predictorWallet, projectNumber)` — one locked prediction per project. |
 | `SystemSettings` | `key`, `value`, `updatedBy` | Key/value store. Live keys: `predictionEnabled2/3/4/5`, `pageVisibility` (`{ prediction, feed }`, missing = visible), `feedRunStart`, `feedRunDays`, `feedDailyTarget`, `feedTimeZone`. |
 | `Whitelist` | `wallet` (unique, lowercase), `label`, `addedBy`, `notes` | The class roster. Consulted on every profile creation, post, comment, project submission and feed post. |
@@ -126,6 +126,7 @@ Admin grants (see §13): `GET /grants/:adminWallet` · `POST /grants/category` `
 Diagnostics: `GET /reconcile/:adminWallet` — **read-only**, never writes and never sends a transaction
 Chain sync (see §13): `GET /chain-sync/status/:adminWallet` · `GET /chain-sync/preview/:adminWallet?since=&project=` · `POST /chain-sync/commit` · `POST /chain-sync/run` · `POST /ledger/adjust`
 Recategorize (see §13): `POST /recategorize/preview` · `POST /recategorize/commit` `{ ids, investor?, recipient?, project?, amount? }` · `POST /recategorize/undo/preview` · `POST /recategorize/undo/commit` `{ transactionId }`
+Change project (see §13): `POST /investments/move/preview` · `POST /investments/move/commit` `{ transactionId, projectNumber }`
 
 ---
 
@@ -290,3 +291,7 @@ Every run is idempotent: rows are keyed by real txHash (partial unique index); a
 - **Undo** (transaction details → *Undo recategorization*, same preview) deletes it and re-inserts the original adjustments from `originals`, with the same ids, notes and dates.
 - The sync never touches these rows (no txHash, no transfer behind them). The investor's site balance is now lower than on-chain by design; the balance tables say "includes admin-recorded investments" (`adminRecorded` from `chainSync.balanceCheck`).
 - **Don't recategorize double-send corrections.** A ± pair whose note says "double send" reverses a duplicate on-chain investment the sync already imported. It is not an investment.
+
+**Change the Active critique before every critique.** Both the sync and recategorize credit the recipient's submission for the active critique project, so a stale setting silently credits the wrong project. In Fall 2026 it stayed on Project 1 after Oct 6, and 27 Nov 3 / Nov 24 investments landed on Project 1. They were moved on 2026-11-29 by [backend/migrations/move-investments-to-critique-project.js](backend/migrations/move-investments-to-critique-project.js). The Admin page shows the setting in a banner at the top.
+
+**Change project** (Explorer → investment details, admin only): re-points one investment at the recipient's submission for another project. Logic: [backend/lib/moveInvestment.js](backend/lib/moveInvestment.js), shared with the migration. Preview shows both project totals; Confirm writes `relatedId`, the description's project title, both `totalReceived` counters and a `projectMoves` audit entry `{ fromProjectNumber, fromTitle, toProjectNumber, toTitle, fromDescription, at, by, … }` in one MongoDB transaction. Balances never change. Refused when the recipient has no submission for that project.

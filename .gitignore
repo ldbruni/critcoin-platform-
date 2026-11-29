@@ -30,3 +30,6 @@ Thumbs.db
 
 # Crash dumps (e.g. Git-Bash grep.exe on Windows)
 *.stackdump
+
+# Local JSON backups written by backend/migrations (contain wallets)
+backend/migrations/backups/

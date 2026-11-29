@@ -62,6 +62,14 @@ recategorized). The full original documents kept live for Undo are not
 archived. Older archives have neither field. The Archive Explorer tab labels
 the row "recorded by admin".
 
+An investment the admin **moved to a different project** (the one-off
+`backend/migrations/move-investments-to-critique-project.js`, or Explorer →
+Change project) carries **`projectMoves`**, oldest first: `fromProjectNumber`,
+`fromTitle`, `toProjectNumber`, `toTitle`, `at` (when it was moved) and `by`
+(admin wallet, or the migration's name). Its `description` names the new
+project, and both projects' `totalReceived` already reflect the move. Rows
+never moved, and older archives, have no `projectMoves`.
+
 Each archived `adminGrant` also carries its **`category`**: `distribution`, or
 `bountyPayout` once the admin has tagged it (grants stored before the field
 existed are archived as `distribution`). A bounty payout's link is archived as

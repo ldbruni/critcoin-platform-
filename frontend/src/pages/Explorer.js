@@ -24,7 +24,7 @@ export default function Explorer() {
     to: ""
   });
   const [selectedTransaction, setSelectedTransaction] = useState(null);
-  // Admin-only recategorize/undo dialog: { mode: "recategorize" | "undo", tx }
+  // Admin-only dialog: { mode: "recategorize" | "undo" | "move", tx }
   const [dialog, setDialog] = useState(null);
   const [connectedWallet, setConnectedWallet] = useState(null);
   const isAdmin = connectedWallet === ADMIN_WALLET;
@@ -646,6 +646,26 @@ export default function Explorer() {
                   Undo recategorization
                 </button>
               </div>
+            )}
+
+            {isAdmin && selectedTransaction.projectMoves?.length > 0 && (
+              <div style={{ marginBottom: "1rem", padding: "0.75rem", background: "var(--surface-muted)", border: "1px solid var(--surface-card-border)", borderRadius: "6px", fontSize: "0.9rem" }}>
+                <strong>Project changed</strong>
+                {selectedTransaction.projectMoves.map((m, i) => (
+                  <div key={i} style={{ fontSize: "0.85rem", marginTop: "0.25rem" }}>
+                    Project {m.fromProjectNumber} “{m.fromTitle}” → Project {m.toProjectNumber} “{m.toTitle}” on {formatDate(m.at)}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {isAdmin && selectedTransaction.type === 'project_tip' && (
+              <button
+                onClick={() => setDialog({ mode: "move", tx: selectedTransaction })}
+                style={{ marginRight: "0.5rem", padding: "0.5rem 1rem", backgroundColor: "var(--primary-blue)", color: "white", border: "none", borderRadius: "4px", cursor: "pointer" }}
+              >
+                Change project
+              </button>
             )}
 
             {isAdmin && selectedTransaction.type === 'manualAdjustment' && (

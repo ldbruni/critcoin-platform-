@@ -481,7 +481,15 @@ router.post("/create", authenticateAdmin, async (req, res) => {
         originalIds: (t.recategorized.originalIds || []).map(String),
         originalNotes: t.recategorized.originalNotes,
         at: t.recategorized.at
-      } : undefined
+      } : undefined,
+      projectMoves: t.projectMoves?.length ? t.projectMoves.map(m => ({
+        fromProjectNumber: m.fromProjectNumber,
+        fromTitle: m.fromTitle,
+        toProjectNumber: m.toProjectNumber,
+        toTitle: m.toTitle,
+        at: m.at,
+        by: m.by
+      })) : undefined
     }));
 
     // Archive bounties

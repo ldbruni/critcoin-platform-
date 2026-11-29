@@ -75,6 +75,19 @@ const archivedTransactionSchema = new mongoose.Schema({
       at: Date
     }, { _id: false }),
     default: undefined
+  },
+  // A project_tip the admin moved to a different project (lib/moveInvestment.js),
+  // oldest first. Absent on rows never moved and in older archives.
+  projectMoves: {
+    type: [new mongoose.Schema({
+      fromProjectNumber: Number,
+      fromTitle: String,
+      toProjectNumber: Number,
+      toTitle: String,
+      at: Date,
+      by: String
+    }, { _id: false })],
+    default: undefined
   }
 }, { _id: false });
 

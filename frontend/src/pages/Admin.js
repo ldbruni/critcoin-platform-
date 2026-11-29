@@ -1073,6 +1073,7 @@ export default function Admin() {
       }
       setChainSyncResult(data);
       setChainSyncPreview(null);
+      setDashboard((d) => ({ ...d, activeCritique: { project: chainSyncPreview.activeProject, updatedAt: new Date().toISOString() } }));
       fetchChainSyncStatus();
     } catch (err) {
       console.error("Chain sync commit error:", err);
@@ -1288,6 +1289,25 @@ export default function Admin() {
       </div>
 
       <p><strong>Admin:</strong> {wallet}</p>
+
+      {/* Investments are credited to the active critique project, so a stale
+          setting silently credits the wrong project. Keep it in view. */}
+      {dashboard.activeCritique && (
+        <div style={{ margin: "1rem 0 1.5rem", padding: "1rem 1.25rem", border: "2px solid var(--status-warning)", borderRadius: "6px", background: "var(--surface-muted)", display: "flex", flexWrap: "wrap", gap: "0.5rem 1.5rem", alignItems: "center" }}>
+          <div style={{ fontSize: "1.5rem", fontWeight: "bold" }}>
+            Active critique: {dashboard.activeCritique.project ? `Project ${dashboard.activeCritique.project}` : "not set"}
+          </div>
+          <div style={{ flex: "1 1 20rem", fontSize: "0.9rem" }}>
+            Change this before each critique (Sync from Chain → Active critique → Preview → Confirm). Investments are credited to this project.
+            {dashboard.activeCritique.updatedAt && (
+              <span style={{ color: "var(--text-muted)" }}> Last changed {new Date(dashboard.activeCritique.updatedAt).toLocaleDateString()}.</span>
+            )}
+          </div>
+          {activeTab !== "chainsync" && (
+            <button onClick={() => setActiveTab("chainsync")} style={{ padding: "0.4rem 0.9rem", cursor: "pointer" }}>Change</button>
+          )}
+        </div>
+      )}
 
       {/* Navigation Tabs */}
       <div style={{ marginBottom: "2rem" }}>
@@ -2553,6 +2573,10 @@ export default function Admin() {
         return (
           <div style={{ padding: "2rem", maxWidth: "900px", margin: "0 auto" }}>
             <h2>🚀 Deploy CritCoin</h2>
+            <p style={{ fontWeight: "bold" }}>
+              Active critique: {dashboard.activeCritique?.project ? `Project ${dashboard.activeCritique.project}` : "not set"}
+              <span style={{ fontWeight: "normal", color: "var(--text-muted)" }}> · student-to-student sends after this deploy are credited to this project</span>
+            </p>
             <p style={{ color: "var(--text-muted)", fontSize: "0.9rem" }}>
               Sends CritCoin from your MetaMask wallet to each checked student, one transfer at a time.
               Nothing goes through the server; afterwards the Etherscan sync imports the transfers as admin grants.

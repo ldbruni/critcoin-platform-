@@ -299,6 +299,7 @@ function startAutoSync() {
 }
 
 module.exports = {
+  ACTIVE_PROJECT_KEY,
   SYNC_SINCE_KEY,
   isConfigured,
   fetchAllTransfers,

@@ -57,6 +57,22 @@ const transactionSchema = new mongoose.Schema({
     }, { _id: false }),
     default: undefined
   },
+  // Audit trail for an investment moved to a different project
+  // (lib/moveInvestment.js), oldest first. Absent on rows never moved.
+  projectMoves: {
+    type: [new mongoose.Schema({
+      fromProjectId: String,
+      fromProjectNumber: Number,
+      fromTitle: String,
+      toProjectId: String,
+      toProjectNumber: Number,
+      toTitle: String,
+      fromDescription: String,          // description before the move
+      at: Date,                         // when it was moved
+      by: String                        // admin wallet, when known
+    }, { _id: false })],
+    default: undefined
+  },
   description: { type: String }, // Description of the transaction
   relatedId: { type: String }, // ID of related post/project/etc
   blockNumber: { type: Number }, // For blockchain integration

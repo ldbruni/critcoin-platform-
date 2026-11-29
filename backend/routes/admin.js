@@ -20,6 +20,7 @@ const chain = require("../lib/chain");
 const { getBalances } = require("../lib/balances");
 const chainSync = require("../lib/chainSync");
 const recategorize = require("../lib/recategorize");
+const moveInvestment = require("../lib/moveInvestment");
 const { TOGGLEABLE_PAGES, getPageVisibility, setPageVisible } = require("../lib/pageVisibility");
 
 // Admin authentication middleware with signature verification
@@ -219,8 +220,13 @@ router.get("/dashboard/:adminWallet", adminRateLimit, [
     const activeBounties = await Bounty.countDocuments({ status: 'active' });
     const totalProjects = await Project.countDocuments();
     const archivedProjects = await Project.countDocuments({ archived: true });
+    // Shown at the top of the Admin page: investments are credited to this project.
+    const activeCritique = await SystemSettings.findOne({ key: chainSync.ACTIVE_PROJECT_KEY }).lean();
 
     res.json({
+      activeCritique: activeCritique
+        ? { project: activeCritique.value, updatedAt: activeCritique.updatedAt }
+        : { project: null, updatedAt: null },
       profiles: { 
         total: totalProfiles, 
         totalExcludingAdmin: totalProfilesExcludingAdmin,
@@ -855,6 +861,29 @@ router.post("/recategorize/preview", authenticateAdmin, recategorizeRoute(recate
 router.post("/recategorize/commit", authenticateAdmin, recategorizeRoute(recategorize.commitRecategorize, "Recategorize"));
 router.post("/recategorize/undo/preview", authenticateAdmin, recategorizeRoute(recategorize.planUndo, "Undo preview"));
 router.post("/recategorize/undo/commit", authenticateAdmin, recategorizeRoute(recategorize.commitUndo, "Undo recategorization"));
+
+// ---------------------------------------------------------------------------
+// Change which project an investment is credited to (see lib/moveInvestment.js)
+//
+//   POST /investments/move/preview { transactionId, projectNumber }
+//   POST /investments/move/commit  same body
+// Balances never change; only relatedId and the two project totals.
+// ---------------------------------------------------------------------------
+const moveRoute = (commit) => async (req, res) => {
+  const input = { moves: [{ transactionId: req.body.transactionId, projectNumber: req.body.projectNumber }] };
+  try {
+    res.json(commit
+      ? await moveInvestment.commitMove(input, req.body.adminWallet)
+      : await moveInvestment.planMove(input));
+  } catch (err) {
+    if (err instanceof moveInvestment.MoveError) return res.status(err.status).json({ error: err.message });
+    console.error("Change project error:", err);
+    res.status(500).json({ error: "Change project failed" });
+  }
+};
+
+router.post("/investments/move/preview", authenticateAdmin, moveRoute(false));
+router.post("/investments/move/commit", authenticateAdmin, moveRoute(true));
 
 // GET all projects for admin management
 router.get("/projects/:adminWallet", adminRateLimit, [
