@@ -46,6 +46,10 @@ const transactionSchema = new mongoose.Schema({
     enum: GRANT_CATEGORIES,
     default: function () { return this.type === 'adminGrant' ? 'distribution' : undefined; }
   },
+  // adminGrant only: the active critique project when the sync imported it -
+  // for a deploy, the critique it was for. Absent on grants imported before
+  // this field existed.
+  critiqueProject: { type: Number, default: undefined },
   // The Bounty a `bountyPayout` grant paid out. Optional.
   bountyId: { type: mongoose.Schema.Types.ObjectId, ref: 'Bounty', default: undefined },
   // True on an investment the admin recorded off-chain by recategorizing

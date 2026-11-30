@@ -619,7 +619,8 @@ router.get("/grants/:adminWallet", [
       amount: g.amount,
       timestamp: g.timestamp,
       category: g.category || 'distribution',
-      bountyId: g.bountyId || null
+      bountyId: g.bountyId || null,
+      critiqueProject: g.critiqueProject || null
     })));
   } catch (err) {
     console.error("Grants fetch error:", err);
@@ -782,6 +783,22 @@ router.post("/chain-sync/commit", authenticateAdmin, async (req, res) => {
   } catch (err) {
     console.error("Chain sync commit error:", err);
     res.status(502).json({ error: `Chain sync failed: ${err.message}` });
+  }
+});
+
+// Set the active critique project without syncing. The deploy screen calls this
+// after the admin confirms and before the first transfer.
+router.post("/chain-sync/active-project", authenticateAdmin, async (req, res) => {
+  const activeProject = parseInt(req.body.project, 10);
+  if (!(activeProject >= 1 && activeProject <= 5)) {
+    return res.status(400).json({ error: "Active critique project must be 1-5" });
+  }
+  try {
+    const saved = await chainSync.setActiveProject(activeProject, req.body.adminWallet);
+    res.json({ project: saved.value, updatedAt: saved.updatedAt });
+  } catch (err) {
+    console.error("Set active critique error:", err);
+    res.status(500).json({ error: "Failed to set the active critique project" });
   }
 });
 

@@ -471,6 +471,7 @@ router.post("/create", authenticateAdmin, async (req, res) => {
       amount: t.amount,
       type: t.type,
       category: t.category,
+      critiqueProject: t.critiqueProject,
       bountyId: t.bountyId ? String(t.bountyId) : undefined,
       bountyTitle: t.bountyId ? bountyTitles[String(t.bountyId)] : undefined,
       description: t.description,

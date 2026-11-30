@@ -89,6 +89,8 @@ export default function Admin() {
   const [deployStatus, setDeployStatus] = useState({}); // wallet -> { state, hash, error }
   const [deployRunning, setDeployRunning] = useState(false);
   const [deployMessage, setDeployMessage] = useState(null); // { tone, text }
+  // "Critique for" on the deploy screen. null = keep the current active critique.
+  const [deployProject, setDeployProject] = useState(null);
   // Send gas: Sepolia ETH top-ups from the admin's MetaMask. Never touches the ledger.
   const [gasBalances, setGasBalances] = useState({}); // wallet -> BigNumber wei
   const [gasLow, setGasLow] = useState(DEFAULT_GAS_LOW);
@@ -801,10 +803,26 @@ export default function Admin() {
     if (!window.ethereum) return stop("MetaMask not found.");
 
     const total = amount * recipients.length;
-    if (!window.confirm(`Deploy ${amount.toLocaleString()} to ${recipients.length} student(s) = ${total.toLocaleString()} CritCoin total?`)) return;
+    const current = dashboard.activeCritique?.project || null;
+    const project = deployProject ?? current;
+    const changing = Boolean(project) && project !== current;
+    if (!window.confirm(`Deploy ${amount.toLocaleString()} to ${recipients.length} student(s) = ${total.toLocaleString()} CritCoin total?` +
+      (changing ? `\n\nThis also sets the active critique to Project ${project} before the first transfer.` : ""))) return;
 
     setDeployRunning(true);
     try {
+      // --- Active critique first, so every send from here on (and any student
+      // investment that follows) is credited to the right project, even if the
+      // run is stopped partway.
+      if (changing) {
+        setDeployMessage({ tone: "muted", text: `Setting the active critique to Project ${project}…` });
+        const res = await postWithSignature(`${API.admin}/chain-sync/active-project`, 'admin_post_chain_sync_active_project', { project });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) return stop(`Couldn't set the active critique: ${data.error || res.status}. Nothing was sent.`);
+        setDashboard((d) => ({ ...d, activeCritique: { project: data.project, updatedAt: data.updatedAt } }));
+        setDeployProject(null);
+      }
+
       // --- Preflight, all through MetaMask's provider. Nothing is sent on failure.
       setDeployMessage({ tone: "muted", text: "Preflight: checking wallet, network and balance…" });
       // "any" reads the current network even if MetaMask switched since connect.
@@ -2002,7 +2020,7 @@ export default function Admin() {
               <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.9rem" }}>
                 <thead>
                   <tr style={{ backgroundColor: "var(--surface-muted)", textAlign: "left" }}>
-                    {["Date", "Recipient", "Amount", "Transaction", "Category", "Bounty"].map((h) => (
+                    {["Date", "Recipient", "Amount", "Critique", "Transaction", "Category", "Bounty"].map((h) => (
                       <th key={h} style={{ padding: "0.5rem", border: "1px solid var(--surface-card-border)" }}>{h}</th>
                     ))}
                   </tr>
@@ -2017,6 +2035,7 @@ export default function Admin() {
                         <td style={cell}>{new Date(g.timestamp).toLocaleString()}</td>
                         <td style={cell}>{g.toName || <AddressLink address={g.toWallet} />}</td>
                         <td style={cell}>{g.amount.toLocaleString()} CC</td>
+                        <td style={cell}>{g.critiqueProject ? `Project ${g.critiqueProject}` : "—"}</td>
                         <td style={cell}><TxLink hash={g.txHash} fabricated={g.hashFabricated} /></td>
                         <td style={cell}>
                           <select value={g.category} onChange={(e) => handleGrantCategory(g, e.target.value, g.bountyId)}>
@@ -2668,6 +2687,10 @@ export default function Admin() {
           prev?.key === key ? { key, dir: -prev.dir } : { key, dir: -1 });
         const sortArrow = (key) => balanceSort?.key === key ? (balanceSort.dir === -1 ? " ▼" : " ▲") : " ↕";
         const mismatchCount = (balanceCheck?.rows || []).filter((r) => r.drift).length;
+        // Defaults to the current active critique, so a top-up changes nothing.
+        const currentCritique = dashboard.activeCritique?.project || null;
+        const critiqueFor = deployProject ?? currentCritique;
+        const critiqueChanging = Boolean(critiqueFor) && critiqueFor !== currentCritique;
 
         return (
           <div style={{ padding: "2rem", maxWidth: "900px", margin: "0 auto" }}>
@@ -2698,9 +2721,24 @@ export default function Admin() {
               <button onClick={() => setAll(false)} disabled={busy} style={button(!busy)}>Select none</button>
             </div>
 
+            <label style={{ display: "inline-block", marginBottom: "0.75rem", padding: critiqueChanging ? "0.4rem 0.6rem" : 0, border: critiqueChanging ? "2px solid var(--status-warning)" : "none", borderRadius: "6px" }}>
+              Critique for{" "}
+              <select
+                value={critiqueFor || ""}
+                onChange={(e) => setDeployProject(Number(e.target.value))}
+                disabled={busy}
+                style={{ padding: "0.4rem" }}
+              >
+                {!critiqueFor && <option value="">— choose —</option>}
+                {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>Project {n}</option>)}
+              </select>
+              {critiqueChanging && <span style={{ marginLeft: "0.5rem", fontWeight: "bold" }}>changes from Project {currentCritique || "—"}</span>}
+            </label>
+
             <p style={{ fontWeight: "bold" }}>
               {amountValid
-                ? `Deploy ${amount.toLocaleString()} to ${checkedCount} student${checkedCount === 1 ? "" : "s"} = ${(amount * checkedCount).toLocaleString()} CritCoin total.`
+                ? `Deploy ${amount.toLocaleString()} to ${checkedCount} student${checkedCount === 1 ? "" : "s"} = ${(amount * checkedCount).toLocaleString()} CritCoin total` +
+                  (critiqueChanging ? ` and set active critique to Project ${critiqueFor}.` : currentCritique ? `. Active critique stays Project ${currentCritique}.` : ".")
                 : "Enter a positive whole number amount."}
             </p>
 

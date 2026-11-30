@@ -60,6 +60,7 @@ const archivedTransactionSchema = new mongoose.Schema({
   amount: Number,
   type: String,
   category: String, // adminGrant only: distribution | bountyPayout
+  critiqueProject: Number, // adminGrant only: the critique it was for, when known
   bountyId: String, // bountyPayout: matches bounties[].bountyId
   bountyTitle: String,
   description: String,

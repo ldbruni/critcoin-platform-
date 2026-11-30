@@ -82,6 +82,11 @@ Change project) carries **`projectMoves`**, oldest first: `fromProjectNumber`,
 project, and both projects' `totalReceived` already reflect the move. Rows
 never moved, and older archives, have no `projectMoves`.
 
+Each archived `adminGrant` imported after Nov 29, 2026 carries
+**`critiqueProject`**: the active critique project when the sync imported it.
+The deploy screen sets that project before its first transfer, so for a deploy
+it is the critique the deploy was for. Older grants have no value.
+
 Each archived `adminGrant` also carries its **`category`**: `distribution`, or
 `bountyPayout` once the admin has tagged it (grants stored before the field
 existed are archived as `distribution`). A bounty payout's link is archived as

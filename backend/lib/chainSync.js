@@ -106,6 +106,16 @@ async function saveSyncSettings({ activeProject, since }, adminWallet) {
   ));
 }
 
+// Change only the active critique project (same setting the sync uses). Used
+// by the deploy screen, which sets it before its first transfer.
+async function setActiveProject(activeProject, adminWallet) {
+  return SystemSettings.findOneAndUpdate(
+    { key: ACTIVE_PROJECT_KEY },
+    { value: activeProject, updatedAt: new Date(), updatedBy: adminWallet?.toLowerCase() },
+    { upsert: true, new: true }
+  ).lean();
+}
+
 // Read-only. Classifies every transfer at or after `since`.
 async function planSync({ since, activeProject }, transfers) {
   transfers = transfers || await fetchAllTransfers();
@@ -250,6 +260,9 @@ async function commitSync({ since, activeProject }) {
           ? `Tip for project: ${r.projectTitle} (synced from chain)`
           : "Admin grant (synced from chain)",
         relatedId: investment ? r.projectId : undefined,
+        // Which critique a grant was for: the deploy screen sets the active
+        // project before its first transfer, so this is the deploy's project.
+        critiqueProject: investment ? undefined : activeProject,
         blockNumber: r.blockNumber,
         timestamp: r.timestamp
       });
@@ -318,6 +331,7 @@ module.exports = {
   fetchAllTransfers,
   getSyncSettings,
   saveSyncSettings,
+  setActiveProject,
   planSync,
   commitSync,
   balanceCheck,
