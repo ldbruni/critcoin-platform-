@@ -33,3 +33,7 @@ Thumbs.db
 
 # Local JSON backups written by backend/migrations (contain wallets)
 backend/migrations/backups/
+
+# Local editor / Claude Code settings (per machine)
+.claude/settings.local.json
+*.code-workspace
