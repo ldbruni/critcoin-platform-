@@ -386,7 +386,132 @@ function MoveForm({ tx, adminWallet, onClose, onDone }) {
   );
 }
 
+// Mark an imported investment as an accidental double send, or undo that.
+// The row stays (the transfer happened) but the site ignores it; matching
+// correction adjustments are removed in the same step.
+function DuplicateForm({ tx, adminWallet, onClose, onDone, undo }) {
+  const [preview, setPreview] = useState(null);
+  const [selected, setSelected] = useState(null); // adjustment ids; null = suggested
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const base = undo ? "duplicates/undo" : "duplicates";
+
+  const run = async (path, ids = selected) => {
+    setBusy(true);
+    setError("");
+    try {
+      const body = { transactionId: tx._id };
+      if (!undo && ids) body.adjustmentIds = ids;
+      const result = await adminPost(`${base}/${path}`, adminWallet, body);
+      if (path === "commit") onDone();
+      else {
+        setPreview(result);
+        if (!undo) setSelected(result.candidates.filter((c) => c.selected).map((c) => c._id));
+      }
+    } catch (err) {
+      if (err.code !== 4001) setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggle = (id) => {
+    const next = selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id];
+    setSelected(next);
+    run("preview", next);
+  };
+
+  const dup = preview?.duplicate;
+  const adjustments = undo ? preview?.restoredAdjustments : preview?.removedAdjustments;
+
+  return (
+    <>
+      <h3 style={{ marginTop: 0 }}>{undo ? "Undo duplicate" : "Mark as duplicate"}</h3>
+      <div style={{ fontSize: "0.9rem" }}>
+        {tx.fromName} → {tx.toName}: <strong>{tx.amount.toLocaleString()} CC</strong> · {fmtDate(tx.timestamp)}
+        <div style={s.hint}>
+          {undo
+            ? "Counts this investment again and restores the correction adjustments removed when it was marked."
+            : "The record stays (the on-chain transfer happened), but the site ignores it: balances, project total, leaderboard and stats. Matching correction adjustments are removed so balances aren't corrected twice."}
+        </div>
+      </div>
+
+      {preview && !undo && (
+        <div style={{ marginTop: "0.75rem" }}>
+          <strong>Correction adjustments to remove</strong>
+          {preview.candidates.length === 0 && <div style={s.hint}>None found near this send.</div>}
+          {preview.candidates.map((c) => (
+            <label key={c._id} style={{ display: "block", fontSize: "0.85rem", marginTop: "0.25rem" }}>
+              <input type="checkbox" checked={selected.includes(c._id)} onChange={() => toggle(c._id)} disabled={busy} />{" "}
+              {c.name} {fmtSigned(c.amount)} CC · “{c.note}” · {fmtDate(c.timestamp)}{c.suggested ? " · suggested" : ""}
+            </label>
+          ))}
+        </div>
+      )}
+
+      {preview && (
+        <div style={s.box}>
+          {undo && adjustments.length > 0 && (
+            <div style={{ marginBottom: "0.75rem" }}>
+              <strong>Adjustments restored:</strong>
+              {adjustments.map((a) => (
+                <div key={a._id} style={{ fontSize: "0.85rem" }}>{a.name} {fmtSigned(a.amount)} CC · “{a.note}” · {fmtDate(a.timestamp)}</div>
+              ))}
+            </div>
+          )}
+          <strong>Balance changes</strong>
+          <table style={s.table}>
+            <thead>
+              <tr><th style={s.cell}>Student</th><th style={s.cell}>Now</th><th style={s.cell}>Change</th><th style={s.cell}>After</th></tr>
+            </thead>
+            <tbody>
+              {preview.balanceChanges.map((c) => (
+                <tr key={c.wallet}>
+                  <td style={s.cell}>{c.name}</td>
+                  <td style={s.cell}>{c.before.toLocaleString()}</td>
+                  <td style={{ ...s.cell, fontWeight: c.change ? "bold" : "normal", color: c.change < 0 ? "var(--status-negative)" : c.change > 0 ? "var(--status-positive)" : "inherit" }}>
+                    {c.change ? fmtSigned(c.change) : "no change"}
+                  </td>
+                  <td style={s.cell}>{c.after.toLocaleString()}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {preview.project && (
+            <div style={{ marginTop: "0.75rem", fontSize: "0.9rem" }}>
+              <strong>Project total</strong> (Project {preview.project.projectNumber} “{preview.project.title}”):{" "}
+              {preview.project.before.toLocaleString()} → {preview.project.after.toLocaleString()} CC
+            </div>
+          )}
+          {dup && <div style={s.hint}>Transaction {dup.txHash}</div>}
+          {preview.warnings.map((w) => <div key={w} style={s.warn}>⚠ {w}</div>)}
+        </div>
+      )}
+      {error && <div style={s.error}>{error}</div>}
+
+      <div style={s.buttons}>
+        <button style={s.button("var(--text-muted)")} onClick={onClose} disabled={busy}>Cancel</button>
+        <button style={s.button("var(--primary-blue)", !busy)} disabled={busy} onClick={() => run("preview")}>
+          {busy && !preview ? "Working…" : "Preview"}
+        </button>
+        <button style={s.button(undo ? "var(--status-positive)" : "var(--status-negative)", Boolean(preview) && !busy)} disabled={!preview || busy} onClick={() => run("commit")}>
+          {undo ? "Confirm undo" : "Confirm"}
+        </button>
+      </div>
+    </>
+  );
+}
+
 export default function RecategorizeDialog({ mode, tx, adminWallet, onClose, onDone }) {
+  if (mode === "duplicate" || mode === "unduplicate") {
+    return (
+      <div style={s.overlay}>
+        <div style={s.panel}>
+          <DuplicateForm tx={tx} adminWallet={adminWallet} onClose={onClose} onDone={onDone} undo={mode === "unduplicate"} />
+        </div>
+      </div>
+    );
+  }
   const Form = mode === "undo" ? UndoForm : mode === "move" ? MoveForm : RecategorizeForm;
   return (
     <div style={s.overlay}>

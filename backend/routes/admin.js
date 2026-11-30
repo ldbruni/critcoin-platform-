@@ -21,6 +21,7 @@ const { getBalances } = require("../lib/balances");
 const chainSync = require("../lib/chainSync");
 const recategorize = require("../lib/recategorize");
 const moveInvestment = require("../lib/moveInvestment");
+const duplicates = require("../lib/duplicates");
 const { TOGGLEABLE_PAGES, getPageVisibility, setPageVisible } = require("../lib/pageVisibility");
 
 // Admin authentication middleware with signature verification
@@ -884,6 +885,41 @@ const moveRoute = (commit) => async (req, res) => {
 
 router.post("/investments/move/preview", authenticateAdmin, moveRoute(false));
 router.post("/investments/move/commit", authenticateAdmin, moveRoute(true));
+
+// ---------------------------------------------------------------------------
+// Mark an imported investment as an accidental double send (lib/duplicates.js)
+//
+//   GET  /duplicates/:adminWallet          suspected + already marked
+//   POST /duplicates/preview               { transactionId, adjustmentIds? }
+//   POST /duplicates/commit                same body
+//   POST /duplicates/undo/preview          { transactionId }
+//   POST /duplicates/undo/commit           { transactionId }
+// ---------------------------------------------------------------------------
+router.get("/duplicates/:adminWallet", [
+  param('adminWallet').isEthereumAddress().withMessage('Invalid wallet address')
+], authenticateAdminGET, async (req, res) => {
+  try {
+    res.json(await duplicates.listSuspected());
+  } catch (err) {
+    console.error("Suspected duplicates error:", err);
+    res.status(500).json({ error: "Failed to list suspected duplicates" });
+  }
+});
+
+const duplicateRoute = (fn, label) => async (req, res) => {
+  try {
+    res.json(await fn({ transactionId: req.body.transactionId, adjustmentIds: req.body.adjustmentIds }, req.body.adminWallet));
+  } catch (err) {
+    if (err instanceof duplicates.DuplicateError) return res.status(err.status).json({ error: err.message });
+    console.error(`${label} error:`, err);
+    res.status(500).json({ error: `${label} failed` });
+  }
+};
+
+router.post("/duplicates/preview", authenticateAdmin, duplicateRoute(duplicates.planMark, "Duplicate preview"));
+router.post("/duplicates/commit", authenticateAdmin, duplicateRoute(duplicates.commitMark, "Mark as duplicate"));
+router.post("/duplicates/undo/preview", authenticateAdmin, duplicateRoute(duplicates.planUnmark, "Undo duplicate preview"));
+router.post("/duplicates/undo/commit", authenticateAdmin, duplicateRoute(duplicates.commitUnmark, "Undo duplicate"));
 
 // GET all projects for admin management
 router.get("/projects/:adminWallet", adminRateLimit, [

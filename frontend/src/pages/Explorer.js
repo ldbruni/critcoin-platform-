@@ -24,7 +24,7 @@ export default function Explorer() {
     to: ""
   });
   const [selectedTransaction, setSelectedTransaction] = useState(null);
-  // Admin-only dialog: { mode: "recategorize" | "undo" | "move", tx }
+  // Admin-only dialog: { mode: "recategorize" | "undo" | "move" | "duplicate" | "unduplicate", tx }
   const [dialog, setDialog] = useState(null);
   const [connectedWallet, setConnectedWallet] = useState(null);
   const isAdmin = connectedWallet === ADMIN_WALLET;
@@ -189,8 +189,10 @@ export default function Explorer() {
 
   // An adminGrant the admin tagged as a bounty payout. Still a grant: balance
   // only, never an investment.
+  // A duplicate the admin marked stays listed (the transfer happened on chain) but counts nowhere.
   const getTxLabel = (tx) =>
-    tx.type === 'adminGrant' && tx.category === 'bountyPayout' ? 'Bounty payout' : getTypeLabel(tx.type);
+    tx.duplicate ? 'Duplicate (ignored)'
+      : tx.type === 'adminGrant' && tx.category === 'bountyPayout' ? 'Bounty payout' : getTypeLabel(tx.type);
 
   // The tip flow stores descriptions like "Tip for project: <title>". Rename only
   // the generated prefix at render time — the project title is left untouched so a
@@ -659,7 +661,33 @@ export default function Explorer() {
               </div>
             )}
 
-            {isAdmin && selectedTransaction.type === 'project_tip' && (
+            {isAdmin && selectedTransaction.duplicate && (
+              <div style={{ marginBottom: "1rem", padding: "0.75rem", background: "var(--surface-muted)", border: "1px solid var(--surface-card-border)", borderRadius: "6px", fontSize: "0.9rem" }}>
+                <strong>Duplicate (ignored)</strong> · marked {formatDate(selectedTransaction.duplicateAudit?.at)}
+                <div style={{ fontSize: "0.8rem", marginTop: "0.25rem" }}>
+                  Not counted in balances, the project total, the leaderboard or stats.
+                  {(selectedTransaction.duplicateAudit?.removedAdjustments || []).length > 0 &&
+                    ` Removed ${selectedTransaction.duplicateAudit.removedAdjustments.length} correction adjustment(s).`}
+                </div>
+                <button
+                  onClick={() => setDialog({ mode: "unduplicate", tx: selectedTransaction })}
+                  style={{ marginTop: "0.5rem", padding: "0.35rem 0.75rem", backgroundColor: "var(--status-negative)", color: "white", border: "none", borderRadius: "4px", cursor: "pointer" }}
+                >
+                  Undo duplicate
+                </button>
+              </div>
+            )}
+
+            {isAdmin && selectedTransaction.type === 'project_tip' && !selectedTransaction.offChain && selectedTransaction.txHash && !selectedTransaction.duplicate && (
+              <button
+                onClick={() => setDialog({ mode: "duplicate", tx: selectedTransaction })}
+                style={{ marginRight: "0.5rem", padding: "0.5rem 1rem", backgroundColor: "var(--status-negative)", color: "white", border: "none", borderRadius: "4px", cursor: "pointer" }}
+              >
+                Mark as duplicate
+              </button>
+            )}
+
+            {isAdmin && selectedTransaction.type === 'project_tip' && !selectedTransaction.duplicate && (
               <button
                 onClick={() => setDialog({ mode: "move", tx: selectedTransaction })}
                 style={{ marginRight: "0.5rem", padding: "0.5rem 1rem", backgroundColor: "var(--primary-blue)", color: "white", border: "none", borderRadius: "4px", cursor: "pointer" }}

@@ -2,7 +2,7 @@
 const express = require("express");
 const router = express.Router();
 const Transaction = require("../models/Transaction");
-const { NON_INVESTMENT_TYPES } = require("../models/Transaction");
+const { NON_INVESTMENT_TYPES, NOT_DUPLICATE } = require("../models/Transaction");
 const Profile = require("../models/Profiles");
 const { getBalance, getInvestedLast24h } = require("../lib/balances");
 
@@ -175,7 +175,8 @@ router.get("/stats", async (req, res) => {
     // Admin grants and manual adjustments move balances but are not
     // investments: kept out of volume and the 24h figures, still listed in
     // typeDistribution.
-    const investmentsOnly = { type: { $nin: NON_INVESTMENT_TYPES } };
+    // Duplicates the admin marked are left out of every figure.
+    const investmentsOnly = { type: { $nin: NON_INVESTMENT_TYPES }, ...NOT_DUPLICATE };
 
     const totalTransactions = await Transaction.countDocuments();
     const totalVolume = await Transaction.aggregate([
@@ -207,6 +208,7 @@ router.get("/stats", async (req, res) => {
     ]);
 
     const typeDistribution = await Transaction.aggregate([
+      { $match: NOT_DUPLICATE },
       {
         $group: {
           _id: "$type",
@@ -258,7 +260,7 @@ router.get("/wallet/:address", async (req, res) => {
 
     // Calculate wallet statistics
     const sentStats = await Transaction.aggregate([
-      { $match: { fromWallet: address } },
+      { $match: { fromWallet: address, ...NOT_DUPLICATE } },
       {
         $group: {
           _id: null,
@@ -269,7 +271,7 @@ router.get("/wallet/:address", async (req, res) => {
     ]);
 
     const receivedStats = await Transaction.aggregate([
-      { $match: { toWallet: address } },
+      { $match: { toWallet: address, ...NOT_DUPLICATE } },
       {
         $group: {
           _id: null,

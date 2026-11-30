@@ -18,6 +18,13 @@ const NON_INVESTMENT_TYPES = ['adminGrant', 'manualAdjustment'];
 // existed have no value and read as `distribution`.
 const GRANT_CATEGORIES = ['distribution', 'bountyPayout'];
 
+// An imported investment the admin marked as an accidental double send
+// (lib/duplicates.js). The row stays - the on-chain transfer really happened and
+// its txHash keeps the sync from re-importing it - but the site ignores it:
+// balances, project totals, the leaderboard and every investment stat. Add this
+// to any query that sums or counts transactions.
+const NOT_DUPLICATE = { duplicate: { $ne: true } };
+
 const transactionSchema = new mongoose.Schema({
   // Null for off-chain rows (deploy credits, admin corrections).
   // Never fabricate a value here - a missing hash is a drift signal.
@@ -73,6 +80,19 @@ const transactionSchema = new mongoose.Schema({
     }, { _id: false })],
     default: undefined
   },
+  // See NOT_DUPLICATE. Set and cleared only by lib/duplicates.js, never by the sync.
+  duplicate: { type: Boolean, default: undefined },
+  // Audit trail while marked. `removedAdjustments` holds the full correction
+  // manualAdjustment documents removed in the same step, so Undo restores them exactly.
+  duplicateAudit: {
+    type: new mongoose.Schema({
+      at: Date,                         // when it was marked
+      by: String,                       // admin wallet
+      projectId: String,                // project whose total was lowered
+      removedAdjustments: [mongoose.Schema.Types.Mixed]
+    }, { _id: false }),
+    default: undefined
+  },
   description: { type: String }, // Description of the transaction
   relatedId: { type: String }, // ID of related post/project/etc
   blockNumber: { type: Number }, // For blockchain integration
@@ -102,3 +122,4 @@ module.exports = mongoose.model("Transaction", transactionSchema);
 module.exports.REAL_TX_HASH = REAL_TX_HASH;
 module.exports.NON_INVESTMENT_TYPES = NON_INVESTMENT_TYPES;
 module.exports.GRANT_CATEGORIES = GRANT_CATEGORIES;
+module.exports.NOT_DUPLICATE = NOT_DUPLICATE;

@@ -17,6 +17,9 @@
   `manualAdjustment`, and an investment the admin recategorized from manual
   adjustment(s) (`project_tip`, `offChain: true`, `backend/lib/recategorize.js`).
   Don't add new ways to write balance rows that bypass the import.
+- **Duplicates are ignored, not deleted.** An accidental double send stays as
+  its imported row with `duplicate: true` (`backend/lib/duplicates.js`); every
+  query that sums or counts transactions must include `Transaction.NOT_DUPLICATE`.
 - **Mismatches are reported, not forced.** After a sync, ledger vs chain
   differences are listed for a human. Never write a balancing row or send a
   transaction just to make the numbers agree.

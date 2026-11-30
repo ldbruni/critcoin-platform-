@@ -482,6 +482,18 @@ router.post("/create", authenticateAdmin, async (req, res) => {
         originalNotes: t.recategorized.originalNotes,
         at: t.recategorized.at
       } : undefined,
+      duplicate: t.duplicate || undefined,
+      duplicateAudit: t.duplicate && t.duplicateAudit ? {
+        at: t.duplicateAudit.at,
+        by: t.duplicateAudit.by,
+        removedAdjustments: (t.duplicateAudit.removedAdjustments || []).map(a => ({
+          _id: String(a._id),
+          wallet: a.fromWallet === 'system' ? a.toWallet : a.fromWallet,
+          amount: a.fromWallet === 'system' ? a.amount : -a.amount,
+          note: a.description,
+          timestamp: a.timestamp
+        }))
+      } : undefined,
       projectMoves: t.projectMoves?.length ? t.projectMoves.map(m => ({
         fromProjectNumber: m.fromProjectNumber,
         fromTitle: m.fromTitle,
@@ -547,7 +559,7 @@ router.post("/create", authenticateAdmin, async (req, res) => {
     // Admin grants and manual adjustments are captured above but are not
     // transfers between students.
     const totalCritCoinTransferred = transactions
-      .filter((t) => !NON_INVESTMENT_TYPES.includes(t.type))
+      .filter((t) => !NON_INVESTMENT_TYPES.includes(t.type) && !t.duplicate)
       .reduce((sum, t) => sum + (t.amount || 0), 0);
 
     // Create the archive

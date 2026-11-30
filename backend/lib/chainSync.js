@@ -202,13 +202,26 @@ async function balanceCheck(transfers) {
     recorded.set(r.fromWallet, (recorded.get(r.fromWallet) || 0) - r.amount);
   }
 
+  // Duplicate sends the admin marked (lib/duplicates.js) are on chain but not in
+  // site balances: the sender is that much higher on the site, the recipient lower.
+  const ignored = new Map();
+  const duplicateRows = await Transaction.find({
+    duplicate: true,
+    $or: [{ fromWallet: { $in: wallets } }, { toWallet: { $in: wallets } }]
+  }).select("fromWallet toWallet amount").lean();
+  for (const r of duplicateRows) {
+    ignored.set(r.fromWallet, (ignored.get(r.fromWallet) || 0) + r.amount);
+    ignored.set(r.toWallet, (ignored.get(r.toWallet) || 0) - r.amount);
+  }
+
   const rows = students.map((p) => {
     const wallet = p.wallet.toLowerCase();
     const db = ledger.get(wallet).balance;
     const onChain = chain.get(wallet) || 0;
     return {
       wallet, name: p.name, dbBalance: db, chainBalance: onChain, drift: db - onChain,
-      adminRecorded: recorded.get(wallet) || 0
+      adminRecorded: recorded.get(wallet) || 0,
+      duplicateIgnored: ignored.get(wallet) || 0
     };
   });
   return { rows, mismatches: rows.filter((r) => r.drift !== 0) };

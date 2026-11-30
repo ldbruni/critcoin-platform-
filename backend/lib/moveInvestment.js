@@ -77,6 +77,7 @@ async function planMove({ moves }) {
     const tx = txById.get(String(m.transactionId));
     if (!tx) fail("Transaction not found", 404);
     if (tx.type !== "project_tip") fail("Only investments can change project");
+    if (tx.duplicate) fail("This investment is marked as a duplicate. Undo that first.");
 
     const from = projectById.get(String(tx.relatedId));
     if (!from) fail(`Investment ${tx._id} is not credited to a known project`);

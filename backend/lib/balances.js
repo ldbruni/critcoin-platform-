@@ -8,13 +8,17 @@
 // See ARCHITECTURE.md, "Balance authority".
 
 const Transaction = require("../models/Transaction");
+const { NOT_DUPLICATE } = Transaction;
+
+// Duplicate sends the admin marked (lib/duplicates.js) are left out of every
+// figure here: the sender keeps the amount and the recipient never receives it.
 
 // Net balance for one wallet: everything received minus everything sent.
 async function getBalance(wallet) {
   const address = String(wallet).toLowerCase();
 
   const [result] = await Transaction.aggregate([
-    { $match: { $or: [{ toWallet: address }, { fromWallet: address }] } },
+    { $match: { ...NOT_DUPLICATE, $or: [{ toWallet: address }, { fromWallet: address }] } },
     {
       $group: {
         _id: null,
@@ -40,7 +44,7 @@ async function getBalances(wallets) {
   const addresses = wallets.map((w) => String(w).toLowerCase());
 
   const rows = await Transaction.aggregate([
-    { $match: { $or: [{ toWallet: { $in: addresses } }, { fromWallet: { $in: addresses } }] } },
+    { $match: { ...NOT_DUPLICATE, $or: [{ toWallet: { $in: addresses } }, { fromWallet: { $in: addresses } }] } },
     {
       $facet: {
         received: [
@@ -80,7 +84,7 @@ async function getInvestedLast24h(wallet) {
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
   const [result] = await Transaction.aggregate([
-    { $match: { fromWallet: address, type: "project_tip", timestamp: { $gte: since } } },
+    { $match: { ...NOT_DUPLICATE, fromWallet: address, type: "project_tip", timestamp: { $gte: since } } },
     { $group: { _id: null, total: { $sum: "$amount" } } }
   ]);
 

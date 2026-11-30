@@ -76,6 +76,24 @@ const archivedTransactionSchema = new mongoose.Schema({
     }, { _id: false }),
     default: undefined
   },
+  // An imported project_tip the admin marked as an accidental double send
+  // (lib/duplicates.js): listed, but counted nowhere. Absent otherwise.
+  duplicate: Boolean,
+  duplicateAudit: {
+    type: new mongoose.Schema({
+      at: Date,
+      by: String,
+      // The correction manualAdjustments removed when it was marked.
+      removedAdjustments: [new mongoose.Schema({
+        _id: String,
+        wallet: String,
+        amount: Number,               // signed: + refund, - clawback
+        note: String,
+        timestamp: Date
+      }, { _id: false })]
+    }, { _id: false }),
+    default: undefined
+  },
   // A project_tip the admin moved to a different project (lib/moveInvestment.js),
   // oldest first. Absent on rows never moved and in older archives.
   projectMoves: {

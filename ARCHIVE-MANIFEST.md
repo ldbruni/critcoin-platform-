@@ -62,6 +62,18 @@ recategorized). The full original documents kept live for Undo are not
 archived. Older archives have neither field. The Archive Explorer tab labels
 the row "recorded by admin".
 
+An imported investment the admin **marked as a duplicate** (an accidental
+double send; Explorer or Admin → Duplicates) is archived with
+**`duplicate: true`**. The on-chain transfer happened, so the row is kept, but it
+counts nowhere: not in `totalCritCoinTransferred`, and its project's
+`totalReceived` was already lowered when it was marked. It carries
+**`duplicateAudit`**: `at`, `by` (admin wallet) and `removedAdjustments` - the
+correction manual adjustments removed in the same step, each as `_id`, `wallet`,
+signed `amount` (+ refund to the sender, − clawback from the recipient), `note`
+and `timestamp`. The full documents kept live for Undo are not archived. The
+Archive Explorer tab labels the row "duplicate (ignored)". Older archives have
+neither field.
+
 An investment the admin **moved to a different project** (the one-off
 `backend/migrations/move-investments-to-critique-project.js`, or Explorer →
 Change project) carries **`projectMoves`**, oldest first: `fromProjectNumber`,

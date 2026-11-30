@@ -1058,6 +1058,9 @@ export default function Archive() {
                           {tx.offChain && (
                             <div style={{ fontWeight: "normal", fontSize: "0.75rem", color: "var(--text-muted, #6c757d)" }}>recorded by admin</div>
                           )}
+                          {tx.duplicate && (
+                            <div style={{ fontWeight: "normal", fontSize: "0.75rem", color: "var(--text-muted, #6c757d)" }}>duplicate (ignored)</div>
+                          )}
                         </span>
 
                         <span style={{ color: "var(--text-body, #333)" }} title={tx.fromWallet}>

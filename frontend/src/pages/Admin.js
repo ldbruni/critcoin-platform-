@@ -4,6 +4,7 @@ import { ethers } from "ethers";
 import { Link } from "react-router-dom";
 import deployed from "../contracts/sepolia.json";
 import { AddressLink, TxLink } from "../components/ChainLink";
+import RecategorizeDialog from "../components/RecategorizeDialog";
 import { cloudinaryVariant, THUMB } from "../utils/cloudinary";
 import { fetchPageVisibility } from "../utils/pageVisibility";
 
@@ -105,6 +106,9 @@ export default function Admin() {
 
   // Sync from Chain: import on-chain transfers; manual ledger adjustment
   const [chainSyncStatus, setChainSyncStatus] = useState(null);
+  // Suspected duplicate sends: { suspected, marked }, and the open dialog { mode, tx }
+  const [duplicatesData, setDuplicatesData] = useState(null);
+  const [duplicateDialog, setDuplicateDialog] = useState(null);
   const [chainSyncForm, setChainSyncForm] = useState({ project: 1, since: "" });
   const [chainSyncPreview, setChainSyncPreview] = useState(null);
   const [chainSyncResult, setChainSyncResult] = useState(null);
@@ -153,6 +157,7 @@ export default function Admin() {
       }
       if (activeTab === "reconcile") fetchReconcile();
       if (activeTab === "chainsync") fetchChainSyncStatus();
+      if (activeTab === "duplicates") fetchDuplicates();
     }
   }, [isAdmin, activeTab]);
 
@@ -1022,6 +1027,23 @@ export default function Admin() {
     return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   };
 
+  const fetchDuplicates = async () => {
+    try {
+      const res = await fetchWithSignature(`${API.admin}/duplicates/${wallet}`, 'admin_get_duplicates');
+      const data = await res.json();
+      if (!res.ok) return alert(data.error || "Failed to load suspected duplicates");
+      setDuplicatesData(data);
+    } catch (err) {
+      console.error("Suspected duplicates error:", err);
+    }
+  };
+
+  // Why a site balance differs from chain, when the ledger knows.
+  const driftNote = (r) => [
+    r.adminRecorded ? `Includes admin-recorded investments (${r.adminRecorded > 0 ? "+" : ""}${r.adminRecorded.toLocaleString()} CC on site, not on chain).` : "",
+    r.duplicateIgnored ? `Includes duplicate sends ignored by admin (${r.duplicateIgnored > 0 ? "+" : ""}${r.duplicateIgnored.toLocaleString()} CC).` : ""
+  ].filter(Boolean).join(" ");
+
   const fetchChainSyncStatus = async () => {
     try {
       const res = await fetchWithSignature(`${API.admin}/chain-sync/status/${wallet}`, 'admin_get_chain_sync_status');
@@ -1311,7 +1333,7 @@ export default function Admin() {
 
       {/* Navigation Tabs */}
       <div style={{ marginBottom: "2rem" }}>
-        {["dashboard", "profiles", "posts", "feed", "projects", "bounties", "predictions", "pages", "whitelist", "semester", "deploy", "chainsync", "reconcile"].map(tab => (
+        {["dashboard", "profiles", "posts", "feed", "projects", "bounties", "predictions", "pages", "whitelist", "semester", "deploy", "chainsync", "duplicates", "reconcile"].map(tab => (
           <button
             key={tab}
             onClick={() => setActiveTab(tab)}
@@ -1326,10 +1348,87 @@ export default function Admin() {
               textTransform: "capitalize"
             }}
           >
-{tab === "deploy" ? "Deploy CritCoin" : tab === "chainsync" ? "Sync from Chain" : tab === "whitelist" ? "Whitelist" : tab === "semester" ? "Semester Archive" : tab === "predictions" ? "Predictions" : tab === "pages" ? "Page Visibility" : tab === "feed" ? "The Feed" : tab}
+{tab === "deploy" ? "Deploy CritCoin" : tab === "chainsync" ? "Sync from Chain" : tab === "duplicates" ? "Duplicates" : tab === "whitelist" ? "Whitelist" : tab === "semester" ? "Semester Archive" : tab === "predictions" ? "Predictions" : tab === "pages" ? "Page Visibility" : tab === "feed" ? "The Feed" : tab}
           </button>
         ))}
       </div>
+
+      {/* Duplicates Tab: accidental double sends (lib/duplicates.js) */}
+      {activeTab === "duplicates" && (() => {
+        const cell = { padding: "0.4rem 0.6rem", borderBottom: "1px solid var(--surface-card-border)", textAlign: "left", verticalAlign: "top", fontSize: "0.85rem" };
+        const when = (d) => new Date(d).toLocaleString();
+        const adj = (a) => <div key={a._id}>{a.name} {a.amount > 0 ? "+" : ""}{a.amount.toLocaleString()} · “{a.note}”</div>;
+        const row = (d, action) => (
+          <tr key={d._id}>
+            <td style={cell}>{when(d.timestamp)}</td>
+            <td style={cell}>{d.fromName} → {d.toName}</td>
+            <td style={cell}>{d.amount.toLocaleString()}</td>
+            <td style={cell}>{d.projectNumber ? `P${d.projectNumber} “${d.projectTitle}”` : "—"}</td>
+            <td style={cell}><TxLink hash={d.txHash} /></td>
+            <td style={cell}>{action}</td>
+          </tr>
+        );
+        const button = (label, onClick) => <button onClick={onClick} style={{ padding: "0.3rem 0.7rem", cursor: "pointer" }}>{label}</button>;
+        const head = (
+          <thead><tr>{["Time", "Send", "CC", "Project", "Transaction", ""].map((h, i) => <th key={i} style={cell}>{h}</th>)}</tr></thead>
+        );
+        return (
+          <div style={{ padding: "2rem", maxWidth: "1100px", margin: "0 auto" }}>
+            <h2>Duplicate sends</h2>
+            <p style={{ color: "var(--text-muted)", fontSize: "0.9rem" }}>
+              An investment sent twice by accident. Marking one copy as a duplicate keeps the record (it happened on chain)
+              but the site ignores it: balances, project total, leaderboard and stats. Matching correction adjustments are
+              removed in the same step. Every change is previewed first and can be undone.
+            </p>
+            {!duplicatesData ? <p>Loading…</p> : (
+              <>
+                <h3>Suspected ({duplicatesData.suspected.length})</h3>
+                <p style={{ color: "var(--text-muted)", fontSize: "0.85rem" }}>
+                  Identical sends minutes apart (the later copy is listed), or a send with a matching refund + clawback pair.
+                  Not every identical pair is a mistake. Check before marking.
+                </p>
+                <table style={{ borderCollapse: "collapse", width: "100%" }}>
+                  {head}
+                  <tbody>
+                    {duplicatesData.suspected.map((d) => row(d, (
+                      <>
+                        <div style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>{d.reasons.join("; ")}</div>
+                        {d.corrections.length
+                          ? <div style={{ fontSize: "0.8rem" }}>Corrections: {d.corrections.map(adj)}</div>
+                          : <div style={{ fontSize: "0.8rem" }}>No correction adjustments</div>}
+                        {button("Mark as duplicate", () => setDuplicateDialog({ mode: "duplicate", tx: d }))}
+                      </>
+                    )))}
+                  </tbody>
+                </table>
+
+                <h3 style={{ marginTop: "2rem" }}>Marked as duplicate ({duplicatesData.marked.length})</h3>
+                <table style={{ borderCollapse: "collapse", width: "100%" }}>
+                  {head}
+                  <tbody>
+                    {duplicatesData.marked.map((d) => row(d, (
+                      <>
+                        <div style={{ fontSize: "0.8rem" }}>Marked {when(d.markedAt)}</div>
+                        {d.removedAdjustments.length > 0 && <div style={{ fontSize: "0.8rem" }}>Removed: {d.removedAdjustments.map(adj)}</div>}
+                        {button("Undo", () => setDuplicateDialog({ mode: "unduplicate", tx: d }))}
+                      </>
+                    )))}
+                  </tbody>
+                </table>
+              </>
+            )}
+            {duplicateDialog && (
+              <RecategorizeDialog
+                mode={duplicateDialog.mode}
+                tx={duplicateDialog.tx}
+                adminWallet={wallet}
+                onClose={() => setDuplicateDialog(null)}
+                onDone={() => { setDuplicateDialog(null); fetchDuplicates(); }}
+              />
+            )}
+          </div>
+        );
+      })()}
 
       {/* Dashboard Tab */}
       {activeTab === "dashboard" && (
@@ -2743,9 +2842,7 @@ export default function Admin() {
                                 {bal.drift !== 0 && (
                                   <div style={{ color: "var(--status-warning)", fontSize: "0.8rem" }}>
                                     ⚠ site is {Math.abs(bal.drift).toLocaleString()} {bal.drift > 0 ? "higher" : "lower"}.{" "}
-                                    {bal.adminRecorded
-                                      ? `Includes admin-recorded investments (${bal.adminRecorded > 0 ? "+" : ""}${bal.adminRecorded.toLocaleString()} CC on site, not on chain).`
-                                      : "Usually the sync hasn't imported a recent transfer yet; check again after the next sync."}
+                                    {driftNote(bal) || "Usually the sync hasn't imported a recent transfer yet; check again after the next sync."}
                                   </div>
                                 )}
                               </>
@@ -2948,7 +3045,7 @@ export default function Admin() {
                           <td style={cell}>{r.chainBalance}</td>
                           <td style={{ ...cell, color: "var(--status-negative)", fontWeight: "bold" }}>{r.drift}</td>
                           <td style={cell}>
-                            {r.adminRecorded ? `Includes admin-recorded investments (${r.adminRecorded > 0 ? "+" : ""}${r.adminRecorded})` : ""}
+                            {driftNote(r)}
                           </td>
                         </tr>
                       ))}
