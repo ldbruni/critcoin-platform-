@@ -24,6 +24,7 @@ const Profile = require("../models/Profiles");
 const Project = require("../models/Project");
 const SystemSettings = require("../models/SystemSettings");
 const { getBalances } = require("./balances");
+const critique = require("./critique");
 const { address: CONTRACT_ADDRESS } = require("../sepolia.json");
 
 const ETHERSCAN_API = "https://api.etherscan.io/v2/api";
@@ -107,7 +108,7 @@ async function saveSyncSettings({ activeProject, since }, adminWallet) {
 }
 
 // Change only the active critique project (same setting the sync uses). Used
-// by the deploy screen, which sets it before its first transfer.
+// when the deploy screen opens a critique, before its first transfer.
 async function setActiveProject(activeProject, adminWallet) {
   return SystemSettings.findOneAndUpdate(
     { key: ACTIVE_PROJECT_KEY },
@@ -275,6 +276,9 @@ async function commitSync({ since, activeProject }) {
     }
     imported++;
   }
+
+  // Bookkeeping for the critique limit. It never affects the import.
+  await critique.settleHolds(transfers).catch((err) => console.error("⚠️ Settling investment holds failed:", err.message));
 
   return {
     since: plan.since,

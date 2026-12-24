@@ -73,6 +73,30 @@ course meaning.
 
 ---
 
+## Critique limit
+
+**While a critique is open, the site won't open MetaMask for a send that would
+take a student past 10,000.** Both send forms ask the server first
+([backend/lib/critique.js](backend/lib/critique.js)).
+
+- **The amount is set aside before MetaMask opens.** The ledger alone is too
+  late: a homepage send is in no database until the chain sync imports it, up to
+  five minutes later. So the server keeps a short-lived `InvestmentHold` from the
+  check until the `Transaction` row exists. Each send counts once: a hold stops
+  counting when its transaction is in the ledger.
+- **A hold is not a balance row.** It never moves CritCoin, and no balance, total
+  or statistic reads it. The ledger still has only the writers listed under
+  "Balance authority".
+- **It fails closed.** If the limit can't be checked, nothing is sent, because a
+  transfer can't be taken back. That is why these routes have their own rate
+  limit: the site-wide one counts by address, and a class shares one.
+- **It guards against mistakes, not a determined student.** `Token.sol` has no
+  limit, and `main` trusts the claimed wallet (see "Whitelist admission").
+  Transfers that skip the site really happened, so they are imported in full and
+  only reported to the admin. Nothing is rejected, trimmed or hidden.
+
+---
+
 ## Whitelist admission
 
 **Roster membership is the only requirement to create a profile or to post.**

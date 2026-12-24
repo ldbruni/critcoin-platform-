@@ -110,6 +110,9 @@ Base: `http://localhost:3001` in dev, `https://critcoin.up.railway.app` in produ
 **Predictions** — `/api/predictions`
 `GET /settings` · `GET /?project=N` · `GET /check/:wallet?project=N` · `POST /`
 
+**Critique limit** — `/api/critique` (see §14; declared ahead of the site-wide rate limiter, with its own)
+`GET /status/:wallet` · `POST /reserve` `{ holdId, fromWallet, toWallet, amount, confirmRepeat? }` · `POST /submitted` `{ holdId, txHash }` · `POST /release` `{ holdId }`
+
 **Explorer** — `/api/explorer`
 `GET /balance/:wallet` *(the authoritative balance — every balance in the UI comes from here)* · `GET /transactions` · `GET /transaction/:id` · `GET /stats` · `GET /wallet/:address` · `POST /sample-data`
 
@@ -124,7 +127,8 @@ Deploy (see §12): `GET /deploy/roster/:adminWallet` — the checklist; read-onl
 
 Admin grants (see §13): `GET /grants/:adminWallet` · `POST /grants/category` `{ transactionId, category, bountyId? }`
 Diagnostics: `GET /reconcile/:adminWallet` — **read-only**, never writes and never sends a transaction
-Chain sync (see §13): `GET /chain-sync/status/:adminWallet` · `GET /chain-sync/preview/:adminWallet?since=&project=` · `POST /chain-sync/commit` · `POST /chain-sync/run` · `POST /chain-sync/active-project` `{ project }` · `POST /ledger/adjust`
+Chain sync (see §13): `GET /chain-sync/status/:adminWallet` · `GET /chain-sync/preview/:adminWallet?since=&project=` · `POST /chain-sync/commit` · `POST /chain-sync/run` · `POST /ledger/adjust`
+Critique (see §14): `POST /critique/open` `{ project }` · `POST /critique/end`
 Recategorize (see §13): `POST /recategorize/preview` · `POST /recategorize/commit` `{ ids, investor?, recipient?, project?, amount? }` · `POST /recategorize/undo/preview` · `POST /recategorize/undo/commit` `{ transactionId }`
 Change project (see §13): `POST /investments/move/preview` · `POST /investments/move/commit` `{ transactionId, projectNumber }`
 Duplicates (see §13): `GET /duplicates/:adminWallet` · `POST /duplicates/preview` · `POST /duplicates/commit` `{ transactionId, adjustmentIds? }` · `POST /duplicates/undo/preview` · `POST /duplicates/undo/commit` `{ transactionId }`
@@ -134,7 +138,7 @@ Duplicates (see §13): `GET /duplicates/:adminWallet` · `POST /duplicates/previ
 ## 5. Tipping flow (end to end)
 
 1. Student enters an amount on the Projects page and clicks send.
-2. [frontend/src/pages/Projects.js](frontend/src/pages/Projects.js#L193-L232) builds an ethers v5 `Web3Provider`, gets a signer, and calls `contract.transfer(recipientWallet, amount)`.
+2. [frontend/src/utils/critiqueSend.js](frontend/src/utils/critiqueSend.js) checks the critique limit with the server (§14), then builds an ethers v5 `Web3Provider`, gets a signer, and calls `contract.transfer(recipientWallet, amount)`. The homepage form sends through the same function.
 3. MetaMask prompts; the transaction is mined on Sepolia.
 4. The frontend POSTs `{ fromWallet, toWallet, amount, projectId, txHash }` to `/api/projects/send-coin`.
 5. The backend increments `project.totalReceived`, validates the hash against `/^0x[0-9a-f]{64}$/i`, and writes a `Transaction` storing the **real** hash (or `null` if it was missing or malformed — never a fabricated one).
@@ -142,7 +146,7 @@ Duplicates (see §13): `GET /duplicates/:adminWallet` · `POST /duplicates/previ
 
 Resubmitting the same hash is a no-op: the backend returns the existing record rather than crediting `totalReceived` twice.
 
-Sends made outside the project page (e.g. MetaMask from the homepage) are picked up by the chain sync (§13); a send made here is recognized by its hash and not imported twice.
+The homepage records nothing itself. Sends made there, or straight from MetaMask, are picked up by the chain sync (§13); a send made here is recognized by its hash and not imported twice.
 
 ⚠️ The in-app balance check uses the ledger, but the transfer is real. A student whose ledger exceeds their chain balance passes the check and then hits `Not enough tokens` from the contract, which shows an explicit message.
 
@@ -254,7 +258,7 @@ Fabricated values are ~19 characters; real ones are exactly 66. That length diff
 Runs **entirely in the admin's browser** with MetaMask — no backend RPC, no server key, no off-chain credit.
 
 1. `GET /api/admin/deploy/roster/:adminWallet` lists every active profile (`archived: false`) with the `adminGrant` total already imported this semester. Students with no grant are checked by default; the admin's own profile is listed but can't be checked.
-2. **Critique for: Project N** defaults to the current active critique, so a top-up changes nothing. If the admin picks another project, the summary line says so ("… and set active critique to Project 4"), and right after Confirm - before preflight and the first transfer - `POST /api/admin/chain-sync/active-project` `{ project }` updates the same `activeCritiqueProject` setting (nothing else). A stopped run leaves the setting already right. When the sync imports a grant it records `critiqueProject` (the active project at import), shown in the Bounties tab's grants table.
+2. **Critique for** opens a critique (§14). While one is open it defaults to that project, so a top-up changes nothing and resets nobody's limit. With none open there is no default: the admin chooses a project, or *No critique (no limit)*. The summary line and the Confirm dialog say what will happen. After preflight and before the first transfer, `POST /api/admin/critique/open` `{ project }` opens the critique and updates the `activeCritiqueProject` setting. A stopped run leaves both already right; a failed preflight changes neither. When the sync imports a grant it records `critiqueProject` (the active project at import), shown in the Bounties tab's grants table.
 3. Preflight, through MetaMask's provider: the connected account is `ADMIN_WALLET`, the network is Sepolia, and the wallet's CritCoin covers the total. Any failure sends nothing.
 4. Transfers go **one at a time**, each awaited before the next (nonce safety). A rejection or failure is marked on that row and the run continues.
 5. When the run ends, `POST /api/admin/chain-sync/run` runs the Etherscan sync with the saved settings, so the sends appear as `adminGrant` rows immediately. txHash dedup makes it safe to repeat. If Etherscan hasn't indexed a transfer yet, the row shows "sent, awaiting sync"; *Sync now* or the 5-minute auto-sync picks it up.
@@ -275,7 +279,7 @@ Admin → **Sync from Chain** imports on-chain CritCoin transfers as `Transactio
 | Profile → profile | `project_tip` on the recipient's submission for the **active critique project**; increments `totalReceived` | Yes |
 | No profile, sent to the admin, recipient has no submission for the active project, self-send | skipped, listed with reason | — |
 
-1. Choose **Active critique** (Project N) and **Transfers since** (default: last 24h). **Preview** writes nothing.
+1. Choose **Credit investments to** (Project N) and **Transfers since** (default: last 24h). **Preview** writes nothing.
 2. **Confirm** imports, then reports ledger vs chain balance per student. Mismatches are listed, never forced. A student's chain balance is the sum of their transfer events.
 3. Confirm also saves the active project and start time (`SystemSettings` keys `activeCritiqueProject`, `chainSyncSince`). From then on the server re-runs the sync every 5 minutes (started in `server.js`). Change the active project here when the next critique starts.
 
@@ -294,8 +298,23 @@ Every run is idempotent: rows are keyed by real txHash (partial unique index); a
 - The sync never touches these rows (no txHash, no transfer behind them). The investor's site balance is now lower than on-chain by design; the balance tables say "includes admin-recorded investments" (`adminRecorded` from `chainSync.balanceCheck`).
 - **Don't recategorize double-send corrections.** A ± pair whose note says "double send" reverses a duplicate on-chain investment the sync already imported. It is not an investment. Use **Mark as duplicate** on the duplicate instead; it removes the pair.
 
-**Change the Active critique before every critique.** Both the sync and recategorize credit the recipient's submission for the active critique project, so a stale setting silently credits the wrong project. In Fall 2026 it stayed on Project 1 after Oct 6, and 27 Nov 3 / Nov 24 investments landed on Project 1. They were moved on 2026-11-29 by [backend/migrations/move-investments-to-critique-project.js](backend/migrations/move-investments-to-critique-project.js). The Admin page shows the setting in a banner at the top.
+**Open each critique from the deploy screen** (§12, §14); that also sets the project investments are credited to. *Credit investments to* in this tab changes only the crediting, not whether a critique is open. Both the sync and recategorize credit the recipient's submission for the active critique project, so a stale setting silently credits the wrong project. In Fall 2026 it stayed on Project 1 after Oct 6, and 27 Nov 3 / Nov 24 investments landed on Project 1. They were moved on 2026-11-29 by [backend/migrations/move-investments-to-critique-project.js](backend/migrations/move-investments-to-critique-project.js). The Admin banner shows the setting, and warns when it differs from the open critique.
 
 **Mark as duplicate** (Explorer → investment details, or Admin → **Duplicates**, admin only): for an accidental double send the sync imported twice. Logic: [backend/lib/duplicates.js](backend/lib/duplicates.js). Sets `duplicate: true`; the row stays (the transfer is real, and its txHash keeps the sync from re-importing it) but every sum skips it via `Transaction.NOT_DUPLICATE`: balances, `totalReceived` (lowered on marking), leaderboard, Explorer and 24-hour stats. Matching correction adjustments (+X refund to the sender, −X clawback from the recipient, within 3 hours) are suggested and removed in the same step, so a fully corrected pair nets to zero balance change. Preview shows every balance and the project total; Confirm is one MongoDB transaction; the removed adjustments are kept whole in `duplicateAudit` and **Undo** restores them. The sync only inserts and never clears the flag. The balance tables say "includes duplicate sends ignored by admin" (`duplicateIgnored` from `chainSync.balanceCheck`). **Any new query that sums transactions must include `NOT_DUPLICATE`.**
 
 **Change project** (Explorer → investment details, admin only): re-points one investment at the recipient's submission for another project. Logic: [backend/lib/moveInvestment.js](backend/lib/moveInvestment.js), shared with the migration. Preview shows both project totals; Confirm writes `relatedId`, the description's project title, both `totalReceived` counters and a `projectMoves` audit entry `{ fromProjectNumber, fromTitle, toProjectNumber, toTitle, fromDescription, at, by, … }` in one MongoDB transaction. Balances never change. Refused when the recipient has no submission for that project.
+
+## 14. Critique limit
+
+While a critique is open, a student can invest at most **10,000** CritCoin through the site, the project page and homepage together (`CRITIQUE_LIMIT` in [backend/lib/critique.js](backend/lib/critique.js), which holds all the rules). Reasoning: [ARCHITECTURE.md](ARCHITECTURE.md), "Critique limit".
+
+- **Open:** choose a project on the deploy screen and confirm (§12). A different project ends the open critique first. **End:** *End critique* in the Admin banner. Opening a critique always starts a fresh limit, even for a project whose critique was ended by mistake.
+- **Outside a critique** there is no limit, and the project page shows its 24-hour counter.
+- **Counts:** `project_tip` rows from one student to another, including sends made outside the site and investments the admin recorded, plus sends in progress. A send made through the site belongs to the critique it was started in; anything else goes by its timestamp. **Doesn't count:** `adminGrant`, `manualAdjustment`, rows marked duplicate, anything to or from the admin wallet.
+- **A send in progress** is an `InvestmentHold`: `pending` while MetaMask is open (10 minutes at most), `submitted` once there's a hash (until the ledger has it), `released` if cancelled or failed. If the page was closed early, the chain sync settles it: it matches a missing or replaced hash to the real transfer, and releases one that isn't on chain after 30 minutes. Holds never affect balances.
+- **The same amount to the same person within 5 minutes** asks for confirmation, during a critique only.
+- **If the check fails, MetaMask doesn't open.** The admin wallet skips the check.
+- **Over the limit:** the chain can't enforce this, so a transfer sent straight from MetaMask is imported as usual. The Admin page then lists the student, the amount over and the transaction, and changes nothing. The list covers every critique this semester and clears if the send is marked as a duplicate.
+- **The sync must be on** (§13, confirmed once per semester) for sends made outside the site to count. The banner warns if it's off during a critique.
+
+Check it with `node backend/scripts/verify-critique-limit.js`: the real server, an in-memory MongoDB, the real contract on a local chain, and Chrome at phone width with a scripted MetaMask. It touches no real database or network.

@@ -160,6 +160,8 @@ projects 2–5.
 | `whitelists` | The class roster is admin intent that **persists across semesters**, not per-semester content. Like bounties, it is not cleared by `clear-current`. |
 | `deploys` | Operational deploy-round tracking. The value it moves already lands in `transactions` (the authoritative ledger), which *is* archived. |
 | `systemsettings` | Live configuration, not copied. The settings that shaped the semester's pages **are** snapshotted into `pageSettings` (page visibility, prediction open/closed flags, the Feed's run settings, the active critique project), and the chain sync record into `adminRecord.chainSync`. |
+| `critiques` | When each critique opened and ended, for the 10,000 investment limit. The investments themselves are in `transactions`. Cleared by `clear-current`. |
+| `investmentholds` | Short-lived reservations against that limit while a send is in progress. Every real send is already in `transactions`. Cleared by `clear-current`. |
 | `nonces` | Sign-in nonces (empty on `main`; used by the quarantined SIWE work). Transient authentication state, not semester content. |
 | `semesterarchives` | The archive container itself. |
 
@@ -248,7 +250,8 @@ it at that same fingerprint, and its data checks still pass. Admin → Semester
 shows why it is blocked (`GET /admin/:wallet/clear-status`). Then it deletes `profiles` (except the admin wallet), `projects`,
 `posts`, `comments`, `transactions`, `predictions`, and `feedposts` (their
 Cloudinary images are kept — the archive still points at them). It does **not** delete
-`bounties` or `whitelists` — those are intentionally durable. It also deletes the
+`bounties` or `whitelists` — those are intentionally durable. It also deletes
+`critiques` and `investmentholds` (ending any open critique) and the
 `chainSyncSince` setting, pausing chain auto-sync until the next manual sync,
 and Sync from Chain refuses a start time before the newest archive. Nothing on-chain is
 touched; student wallets keep whatever CritCoin they hold on Sepolia.

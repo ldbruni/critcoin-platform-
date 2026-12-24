@@ -1,10 +1,23 @@
-import React from "react";
+import React, { useState } from "react";
 import { utils as ethersUtils } from "ethers";
+import { CritiqueAllowance, CritiqueSendMessage, useCritiqueSend } from "./CritiqueLimit";
 
-export function Transfer({ transferTokens, tokenSymbol }) {
+const FORM_ID = "home";
+
+export function Transfer({ wallet, transferTokens, tokenSymbol }) {
+  const limit = useCritiqueSend(wallet);
+  const [last, setLast] = useState({ to: "", amount: "" }); // what was last submitted
+
+  const submit = (to, amount) => {
+    setLast({ to, amount });
+    // MetaMask opens only if the critique limit allows it (utils/critiqueSend.js).
+    transferTokens((onSubmitted) => limit.send(FORM_ID, { to, amount, onSubmitted }));
+  };
+
   return (
     <div>
       <h4>Transfer</h4>
+      <CritiqueAllowance limit={limit} />
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -25,7 +38,7 @@ export function Transfer({ transferTokens, tokenSymbol }) {
             return;
           }
 
-          transferTokens(to, amount);
+          submit(to, amount);
         }}
       >
         <div className="form-group">
@@ -50,7 +63,18 @@ export function Transfer({ transferTokens, tokenSymbol }) {
           />
         </div>
         <div className="form-group">
-          <input className="btn btn-primary" type="submit" value="Transfer" />
+          <input
+            className="btn btn-primary"
+            type="submit"
+            value={limit.isSending(FORM_ID) ? "Sending…" : "Transfer"}
+            disabled={Boolean(limit.sending)}
+          />
+          <CritiqueSendMessage
+            limit={limit}
+            formId={FORM_ID}
+            recipient="this address"
+            onRetry={() => submit(last.to, last.amount)}
+          />
         </div>
       </form>
     </div>

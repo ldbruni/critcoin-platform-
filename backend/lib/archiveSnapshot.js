@@ -45,6 +45,8 @@ const EXCLUDED = {
   whitelists: "The class roster persists across semesters; it is admin intent, not semester content.",
   systemsettings: "Live configuration. The page settings are snapshotted into pageSettings and the chain sync record into adminRecord; the collection itself is not copied.",
   deploys: "Operational deploy-round tracking; the value it moves is already in transactions.",
+  critiques: "When each critique opened and ended, for the investment limit; the investments themselves are in transactions.",
+  investmentholds: "Short-lived reservations against the critique limit; every real send is already in transactions.",
   nonces: "Sign-in nonces (empty on main); transient authentication state, not semester content.",
   semesterarchives: "The archive container itself."
 };

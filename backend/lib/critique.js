@@ -1,0 +1,322 @@
+// The critique investment limit.
+//
+// While a critique is open, a student can invest at most CRITIQUE_LIMIT through
+// the site. Token.sol can't enforce this, so the site refuses to open MetaMask:
+//
+//   reserve()    before MetaMask opens. Checks the limit and sets the amount aside.
+//   submitted()  MetaMask returned a hash. The hold now follows that transaction.
+//   release()    cancelled or failed. The amount is available again.
+//
+// A hold covers the time before the Transaction row exists (up to ~5 minutes for
+// a homepage send, which only the chain sync records). Once the row exists the
+// hold stops counting, so each send counts once. See usage().
+//
+// A transfer sent straight from MetaMask skips all of this. It is imported as
+// usual and, if it takes a student over the limit, reported by overLimit() for
+// the admin to decide. Nothing here rejects, trims or writes a balance row.
+
+const Critique = require("../models/Critique");
+const InvestmentHold = require("../models/InvestmentHold");
+const Transaction = require("../models/Transaction");
+const Profile = require("../models/Profiles");
+const { isWhitelisted } = require("./whitelist");
+const { NOT_DUPLICATE, REAL_TX_HASH } = Transaction;
+
+const CRITIQUE_LIMIT = 10000;
+// A hold with no hash: the student closed the page with MetaMask open.
+const PENDING_MS = 10 * 60 * 1000;
+// A submitted transaction that still isn't on chain: replaced or dropped.
+const DROPPED_MS = 30 * 60 * 1000;
+// Same amount to the same person within this long asks for confirmation.
+const REPEAT_MS = 5 * 60 * 1000;
+// Block times and this server's clock can disagree slightly.
+const CLOCK_SKEW_MS = 60 * 1000;
+
+const adminWallet = () => process.env.ADMIN_WALLET.toLowerCase();
+
+const getOpen = () => Critique.findOne({ open: true }).lean();
+
+// Opens a critique for `projectNumber`. If that project's critique is already
+// open this changes nothing, so a top-up deploy never resets a limit. A
+// different project ends the open critique first.
+async function open(projectNumber, by) {
+  const current = await getOpen();
+  if (current?.projectNumber === projectNumber) return { critique: current, opened: false };
+
+  const now = new Date();
+  if (current) await end(by, now);
+  try {
+    const created = await Critique.create({ projectNumber, open: true, openedAt: now, openedBy: by?.toLowerCase() });
+    return { critique: created.toObject(), opened: true };
+  } catch (err) {
+    if (err.code !== 11000) throw err;
+    // Another request opened one between the check and the write.
+    const winner = await getOpen();
+    if (winner?.projectNumber === projectNumber) return { critique: winner, opened: false };
+    throw new Error("Another critique was opened at the same moment. Reload and check.");
+  }
+}
+
+// Ends the open critique. Returns it, or null when none was open.
+const end = (by, at = new Date()) =>
+  Critique.findOneAndUpdate(
+    { open: true },
+    { $set: { closedAt: at, closedBy: by?.toLowerCase() }, $unset: { open: 1 } },
+    { new: true }
+  ).lean();
+
+// Student-to-student investments belonging to a critique. Grants, bounty payouts
+// and manual adjustments have other types; investments the admin recorded are
+// project_tip and so count.
+//
+// A send made through the site belongs to the critique its hold was made in.
+// Everything else goes by time. (Time alone would misplace a send made right as
+// a critique opens: block times are whole seconds, and mining takes a while.)
+async function investmentsDuring(critique) {
+  const [here, elsewhere] = await Promise.all([
+    InvestmentHold.distinct("txHash", { critiqueId: critique._id, txHash: { $ne: null } }),
+    InvestmentHold.distinct("txHash", { critiqueId: { $ne: critique._id }, txHash: { $ne: null } })
+  ]);
+  const timestamp = { $gte: critique.openedAt };
+  if (critique.closedAt) timestamp.$lt = critique.closedAt;
+  return {
+    ...NOT_DUPLICATE,
+    type: "project_tip",
+    toWallet: { $ne: adminWallet() },
+    $or: [{ txHash: { $in: here } }, { timestamp, txHash: { $nin: elsewhere } }]
+  };
+}
+
+// Pairs each hold without a known hash to a transfer that must be the same send:
+// same sender, recipient and amount, not before the hold, claimed by no other hold.
+// Happens when the page closed before it could report the hash, or MetaMask
+// replaced the transaction (Speed up). `transfers`: [{ txHash, amount, timestamp, to }].
+function matchTransfers(holds, transfers, claimed) {
+  const taken = new Set(claimed);
+  const matches = new Map();
+  for (const h of [...holds].sort((a, b) => a.createdAt - b.createdAt)) {
+    const t = transfers.find((x) =>
+      !taken.has(x.txHash) && x.to === h.toWallet && x.amount === h.amount &&
+      x.timestamp >= h.createdAt.getTime() - CLOCK_SKEW_MS);
+    if (t) { taken.add(t.txHash); matches.set(h.holdId, t.txHash); }
+  }
+  return matches;
+}
+
+// Holds that still count: neither released, nor expired, nor already in the ledger.
+async function activeHolds(critique, wallet) {
+  const holds = await InvestmentHold.find({
+    critiqueId: critique._id,
+    fromWallet: wallet,
+    $or: [{ status: "submitted" }, { status: "pending", createdAt: { $gt: new Date(Date.now() - PENDING_MS) } }]
+  }).lean();
+  if (!holds.length) return [];
+
+  // Includes duplicate-marked rows on purpose: that send is in the ledger, and
+  // the admin has said it doesn't count, so its hold mustn't count either.
+  const rows = await Transaction.find({
+    fromWallet: wallet, txHash: { $type: "string" },
+    $or: [
+      { txHash: { $in: holds.map((h) => h.txHash).filter(Boolean) } },
+      { type: "project_tip", timestamp: { $gte: new Date(critique.openedAt.getTime() - CLOCK_SKEW_MS) } }
+    ]
+  }).select("txHash toWallet amount timestamp").lean();
+  const inLedger = new Set(rows.map((r) => r.txHash));
+  const waiting = holds.filter((h) => !inLedger.has(h.txHash));
+
+  const claimed = await InvestmentHold.distinct("txHash", { fromWallet: wallet, txHash: { $in: [...inLedger] } });
+  const matched = matchTransfers(
+    waiting.filter((h) => !h.txHash),
+    rows.map((r) => ({ txHash: r.txHash, to: r.toWallet, amount: r.amount, timestamp: r.timestamp.getTime() })),
+    claimed
+  );
+  return waiting.filter((h) => !matched.has(h.holdId));
+}
+
+const sum = (rows) => rows.reduce((total, r) => total + r.amount, 0);
+
+// What a student has used of the limit, counting each send once.
+async function usage(critique, wallet) {
+  // Holds first: a send recorded between the two reads is then counted twice for
+  // a moment (safe), never missed.
+  const holds = await activeHolds(critique, wallet);
+  const [ledger] = await Transaction.aggregate([
+    { $match: { ...await investmentsDuring(critique), fromWallet: wallet } },
+    { $group: { _id: null, total: { $sum: "$amount" } } }
+  ]);
+  const invested = (ledger?.total || 0) + sum(holds);
+  return {
+    invested,
+    remaining: Math.max(0, CRITIQUE_LIMIT - invested),
+    // The part of `invested` still waiting for an answer in MetaMask.
+    unconfirmed: sum(holds.filter((h) => !h.txHash))
+  };
+}
+
+// What the send forms show.
+async function statusFor(wallet) {
+  const critique = await getOpen();
+  if (!critique) return { open: false };
+  if (wallet === adminWallet()) return { open: true, project: critique.projectNumber, exempt: true };
+  return { open: true, project: critique.projectNumber, limit: CRITIQUE_LIMIT, ...await usage(critique, wallet) };
+}
+
+// The latest identical send in the last REPEAT_MS, or null.
+async function recentRepeat({ fromWallet, toWallet, amount }) {
+  const since = new Date(Date.now() - REPEAT_MS);
+  const same = { fromWallet, toWallet, amount };
+  const [hold, row] = await Promise.all([
+    InvestmentHold.findOne({
+      ...same, status: { $ne: "released" }, $or: [{ createdAt: { $gte: since } }, { submittedAt: { $gte: since } }]
+    }).sort({ createdAt: -1 }).lean(),
+    Transaction.findOne({ ...same, type: "project_tip", timestamp: { $gte: since } }).sort({ timestamp: -1 }).lean()
+  ]);
+  if (!hold && !row) return null;
+  return { inMetaMask: Boolean(hold && !hold.txHash && !row) };
+}
+
+// One reservation at a time per wallet, so two tabs can't both pass the check.
+const queues = new Map();
+function inTurn(wallet, work) {
+  const run = (queues.get(wallet) || Promise.resolve()).then(work, work);
+  const tail = run.catch(() => {}).finally(() => { if (queues.get(wallet) === tail) queues.delete(wallet); });
+  queues.set(wallet, tail);
+  return run;
+}
+
+// Decides whether MetaMask may open. Returns { status, ... }:
+//   exempt  no limit applies: no open critique, the admin, or not a send to a student
+//   ok      within the limit; the amount is now held under `holdId`
+//   over    more than what's left; nothing held
+//   repeat  identical to a send minutes ago; ask, then call again with confirmRepeat
+async function reserve({ holdId, fromWallet, toWallet, amount, confirmRepeat }) {
+  const critique = await getOpen();
+  if (!critique) return { status: "exempt", open: false };
+  const admin = adminWallet();
+  if (fromWallet === admin || toWallet === admin || fromWallet === toWallet) return { status: "exempt", open: true };
+  const isStudent = await Profile.exists({ wallet: toWallet, archived: { $ne: true } }) || await isWhitelisted(toWallet);
+  if (!isStudent) return { status: "exempt", open: true };
+
+  return inTurn(fromWallet, async () => {
+    const before = await usage(critique, fromWallet);
+    if (amount > before.remaining) return { status: "over", ...before };
+    if (!confirmRepeat) {
+      const repeat = await recentRepeat({ fromWallet, toWallet, amount });
+      if (repeat) return { status: "repeat", ...repeat };
+    }
+    await InvestmentHold.create({ holdId, critiqueId: critique._id, fromWallet, toWallet, amount });
+    // Checked again with the hold in place. During a redeploy two servers can
+    // overlap, and inTurn() only orders requests within one of them.
+    const after = await usage(critique, fromWallet);
+    if (after.invested > CRITIQUE_LIMIT) {
+      await InvestmentHold.updateOne({ holdId }, { status: "released" });
+      return { status: "over", ...await usage(critique, fromWallet) };
+    }
+    return { status: "ok", holdId, ...after };
+  });
+}
+
+// Accepted in any state: an expired hold whose MetaMask prompt was confirmed
+// late is a real send and has to count again. Also called with a new hash after
+// a "Speed up".
+const submitted = (holdId, txHash) =>
+  InvestmentHold.findOneAndUpdate(
+    { holdId },
+    { status: "submitted", txHash: txHash.toLowerCase(), submittedAt: new Date() },
+    { new: true }
+  ).lean();
+
+const release = (holdId) =>
+  InvestmentHold.findOneAndUpdate({ holdId }, { status: "released" }, { new: true }).lean();
+
+// Called by the chain sync with every transfer on chain. Follows up holds whose
+// page was closed too early: one that never reported its hash, or whose
+// transaction was sped up, is matched to its transfer, and a submitted one that
+// never arrived is released. Runs only on a successful Etherscan read, so an
+// outage frees nothing.
+async function settleHolds(transfers) {
+  const holds = await InvestmentHold.find({ status: { $in: ["pending", "submitted"] } }).lean();
+  if (!holds.length) return;
+  const onChain = new Set(transfers.map((t) => t.txHash));
+  const missing = holds.filter((h) => !onChain.has(h.txHash));
+
+  for (const wallet of new Set(missing.map((h) => h.fromWallet))) {
+    const mine = missing.filter((h) => h.fromWallet === wallet);
+    const claimed = await InvestmentHold.distinct("txHash", { fromWallet: wallet, txHash: { $ne: null } });
+    const found = matchTransfers(
+      mine,
+      transfers.filter((t) => t.from === wallet).map((t) => ({ ...t, timestamp: t.timestamp.getTime() })),
+      claimed
+    );
+    for (const h of mine) {
+      if (found.has(h.holdId)) {
+        await InvestmentHold.updateOne(
+          { holdId: h.holdId, txHash: h.txHash },
+          { status: "submitted", txHash: found.get(h.holdId), submittedAt: h.submittedAt || new Date() }
+        );
+      } else if (h.status === "submitted" && Date.now() - h.submittedAt > DROPPED_MS) {
+        await InvestmentHold.updateOne({ holdId: h.holdId, txHash: h.txHash }, { status: "released" });
+      }
+    }
+  }
+}
+
+// Read-only. Every student whose recorded investments in a critique add up to
+// more than the limit, newest critique first, with the transactions from the
+// one that crossed it onward. For the admin to look at; nothing is changed.
+async function overLimit() {
+  const critiques = await Critique.find().sort({ openedAt: -1 }).lean();
+  const flags = [];
+  for (const critique of critiques) {
+    const rows = await Transaction.find({ ...await investmentsDuring(critique), fromWallet: { $ne: adminWallet() } })
+      .sort({ timestamp: 1, _id: 1 }).lean();
+    const byStudent = new Map();
+    for (const r of rows) {
+      const s = byStudent.get(r.fromWallet) || { total: 0, transactions: [] };
+      s.total += r.amount;
+      if (s.total > CRITIQUE_LIMIT) s.transactions.push(r);
+      byStudent.set(r.fromWallet, s);
+    }
+    for (const [wallet, s] of byStudent) {
+      if (s.total > CRITIQUE_LIMIT) flags.push({ critique, wallet, ...s });
+    }
+  }
+  if (!flags.length) return [];
+
+  const profiles = await Profile.find().select("wallet name").lean();
+  const names = new Map(profiles.map((p) => [p.wallet.toLowerCase(), p.name]));
+  const name = (w) => names.get(w) || `${w.slice(0, 6)}...${w.slice(-4)}`;
+  return flags.map(({ critique, wallet, total, transactions }) => ({
+    critiqueId: String(critique._id),
+    project: critique.projectNumber,
+    openedAt: critique.openedAt,
+    wallet,
+    name: name(wallet),
+    total,
+    over: total - CRITIQUE_LIMIT,
+    transactions: transactions.map((t) => ({
+      _id: String(t._id), txHash: t.txHash, toName: name(t.toWallet), amount: t.amount, timestamp: t.timestamp
+    }))
+  }));
+}
+
+// The Admin banner.
+async function adminSummary() {
+  const critique = await getOpen();
+  return {
+    critique: critique ? { open: true, project: critique.projectNumber, openedAt: critique.openedAt } : { open: false },
+    critiqueLimit: CRITIQUE_LIMIT,
+    overLimit: await overLimit()
+  };
+}
+
+// With the semester (POST /api/archive/clear-current).
+async function clearAll() {
+  await InvestmentHold.deleteMany({});
+  await Critique.deleteMany({});
+}
+
+module.exports = {
+  CRITIQUE_LIMIT, PENDING_MS, DROPPED_MS, REPEAT_MS, REAL_TX_HASH,
+  open, end, statusFor, reserve, submitted, release, settleHolds, overLimit, adminSummary, clearAll
+};

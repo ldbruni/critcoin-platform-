@@ -1,0 +1,710 @@
+// End-to-end check of the critique investment limit:
+//   node scripts/verify-critique-limit.js [--out <dir for screenshots>]
+//     --part api|home|projects|admin   run one part only
+//     --site-build <dir>               reuse the build in <dir>, or put it there
+//     --build-only                     just make that build
+//     --port <n>                       use ports n and n+1
+// The parts share nothing, so with a build in place they can run side by side.
+//
+// Runs the real server against an in-memory MongoDB, the real Token contract on
+// a local chain posing as Sepolia, a stand-in for Etherscan that reads that
+// chain, and the built site in Chrome at phone width with a scripted MetaMask.
+// Touches no real database, network or wallet.
+const assert = require("assert");
+const fs = require("fs");
+const http = require("http");
+const os = require("os");
+const path = require("path");
+const { execSync } = require("child_process");
+const { MongoMemoryReplSet } = require("mongodb-memory-server");
+
+const PARTS = ["api", "home", "projects", "admin"];
+const partArg = process.argv.indexOf("--part");
+const PART = partArg > 0 ? process.argv[partArg + 1] : null;
+if (PART && !PARTS.includes(PART)) throw new Error(`--part must be one of ${PARTS.join(", ")}`);
+const runs = (part) => !PART || PART === part;
+const API_ONLY = PART === "api";
+const buildArg = process.argv.indexOf("--site-build");
+const outArg = process.argv.indexOf("--out");
+const OUT = outArg > 0 ? process.argv[outArg + 1] : fs.mkdtempSync(path.join(os.tmpdir(), "critique-limit-"));
+const FRONTEND = path.resolve(__dirname, "../../frontend");
+const portArg = process.argv.indexOf("--port");
+const API_PORT = portArg > 0 ? Number(process.argv[portArg + 1]) : 3921 + 2 * (PARTS.indexOf(PART) + 1);
+const SITE_PORT = API_PORT + 1;
+// The address baked into the build. Pages' calls to it are passed to API_PORT.
+const BUILT_API = "http://localhost:3900";
+const API = `http://localhost:${API_PORT}`;
+const SITE = `http://localhost:${SITE_PORT}`;
+const DB = "critique_limit_check";
+
+process.env.HARDHAT_CONFIG = path.join(__dirname, "verify-critique-limit.hardhat.config.js");
+const { ethers } = require("ethers");
+const TokenArtifact = require("../../frontend/src/contracts/Token.json");
+const TOKEN = require("../sepolia.json").address;
+const iface = new ethers.utils.Interface(TokenArtifact.abi);
+
+const person = (name) => {
+  const w = new ethers.Wallet(ethers.utils.id(`critique-limit:${name}`));
+  return { name, signer: w, checksum: w.address, wallet: w.address.toLowerCase() };
+};
+const admin = person("Admin");
+const P = Object.fromEntries(["Ana", "Ben", "Cal", "Dee", "Eli", "Fay", "Gus", "Hal", "Ivy", "Jo"].map((n) => [n, person(n)]));
+const everyone = [admin, ...Object.values(P)];
+
+let passed = 0;
+const failures = [];
+async function check(name, fn) {
+  try { await fn(); passed++; console.log(`  ok    ${name}`); }
+  catch (err) { failures.push(name); console.log(`  FAIL  ${name}\n        ${String(err.stack || err).split("\n").slice(0, 6).join("\n        ")}`); }
+}
+
+// Etherscan, answered from the local chain.
+let etherscanUp = false;
+let chain;
+const realFetch = global.fetch;
+global.fetch = async (url, init) => {
+  if (new URL(url).hostname !== "api.etherscan.io") return realFetch(url, init);
+  if (!etherscanUp) throw new Error("Etherscan is down (test)");
+  const logs = await chain.request({ method: "eth_getLogs", params: [{ fromBlock: "0x0", toBlock: "latest", address: TOKEN }] });
+  const result = [];
+  for (const l of logs) {
+    const { args } = iface.parseLog(l);
+    const block = await chain.request({ method: "eth_getBlockByNumber", params: [l.blockNumber, false] });
+    result.push({ hash: l.transactionHash, from: args[0], to: args[1], value: args[2].toString(), tokenDecimal: "0", timeStamp: String(Number(block.timestamp)), blockNumber: String(Number(l.blockNumber)) });
+  }
+  return { ok: true, json: async () => ({ status: result.length ? "1" : "0", message: result.length ? "OK" : "No transactions found", result }) };
+};
+
+async function startChain() {
+  chain = require("hardhat").network.provider;
+  const [deployer] = await chain.request({ method: "eth_accounts" });
+  const hash = await chain.request({ method: "eth_sendTransaction", params: [{ from: deployer, data: TokenArtifact.bytecode, gas: "0x300000" }] });
+  const { contractAddress } = await chain.request({ method: "eth_getTransactionReceipt", params: [hash] });
+  const code = await chain.request({ method: "eth_getCode", params: [contractAddress, "latest"] });
+  await chain.request({ method: "hardhat_setCode", params: [TOKEN, code] });
+  for (const slot of ["0x0", "0x1"]) { // name, symbol
+    const value = await chain.request({ method: "eth_getStorageAt", params: [contractAddress, slot, "latest"] });
+    await chain.request({ method: "hardhat_setStorageAt", params: [TOKEN, slot, value] });
+  }
+  for (const p of everyone) { // balances: mapping at slot 4
+    const slot = ethers.utils.keccak256(ethers.utils.defaultAbiCoder.encode(["address", "uint256"], [p.wallet, 4]));
+    await chain.request({ method: "hardhat_setStorageAt", params: [TOKEN, ethers.utils.hexStripZeros(slot), ethers.utils.hexZeroPad(ethers.utils.hexlify(1000000), 32)] });
+    await chain.request({ method: "hardhat_impersonateAccount", params: [p.wallet] });
+    await chain.request({ method: "hardhat_setBalance", params: [p.wallet, "0x56bc75e2d63100000"] });
+  }
+}
+// A transfer sent straight from the wallet, with no site involved. Stamped with
+// the real time: the local chain's own clock can run a second or two behind.
+const transfer = async (from, to, amount) => {
+  const latest = await chain.request({ method: "eth_getBlockByNumber", params: ["latest", false] });
+  const now = Math.max(Math.floor(Date.now() / 1000), Number(latest.timestamp));
+  await chain.request({ method: "evm_setNextBlockTimestamp", params: [now] });
+  return chain.request({
+    method: "eth_sendTransaction",
+    params: [{ from: from.wallet, to: TOKEN, data: iface.encodeFunctionData("transfer", [to.wallet, amount]) }]
+  });
+};
+
+// Calls the server as many different visitors: the site-wide limiter counts
+// requests per address, and one address couldn't make this many.
+let visitor = 0;
+const call = (url, { method = "GET", headers = {}, body } = {}) => new Promise((resolve, reject) => {
+  visitor = (visitor % 200) + 1;
+  const { host, connection, "content-length": _, ...rest } = headers;
+  const req = http.request(url.replace("localhost", "127.0.0.1"), { method, headers: rest, localAddress: `127.0.0.${visitor + 1}` }, (res) => {
+    const chunks = [];
+    res.on("data", (c) => chunks.push(c)).on("end", () => {
+      const text = Buffer.concat(chunks).toString();
+      resolve({ status: res.statusCode, headers: res.headers, text: async () => text, json: async () => JSON.parse(text) });
+    });
+  });
+  req.on("error", reject);
+  req.end(body);
+});
+
+const post = async (route, body) => {
+  const res = await call(API + route, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const text = await res.text();
+  let json; try { json = JSON.parse(text); } catch { json = { text }; }
+  return { code: res.status, ...json };
+};
+const asAdmin = async (route, body = {}, signer = admin.signer) => {
+  const message = JSON.stringify({ timestamp: Date.now() });
+  return post(route, { ...body, adminWallet: admin.wallet, message, signature: await signer.signMessage(message) });
+};
+const dashboard = async () => {
+  const message = JSON.stringify({ timestamp: Date.now() });
+  const signature = await admin.signer.signMessage(message);
+  return (await call(`${API}/api/admin/dashboard/${admin.wallet}?message=${encodeURIComponent(message)}&signature=${signature}`)).json();
+};
+const status = async (p) => (await call(`${API}/api/critique/status/${p.checksum}`)).json();
+const newId = () => ethers.utils.hexlify(ethers.utils.randomBytes(16)).slice(2);
+const reserve = async (from, to, amount, extra = {}) => {
+  const holdId = newId();
+  return { ...await post("/api/critique/reserve", { holdId, fromWallet: from.checksum, toWallet: to.checksum, amount, ...extra }), id: holdId };
+};
+const fakeHash = () => ethers.utils.hexlify(ethers.utils.randomBytes(32));
+const sync = async () => {
+  etherscanUp = true;
+  try { const r = await asAdmin("/api/admin/chain-sync/run"); assert.strictEqual(r.code, 200, JSON.stringify(r)); return r; }
+  finally { etherscanUp = false; }
+};
+const openCritique = async (project) => { const r = await asAdmin("/api/admin/critique/open", { project }); assert.strictEqual(r.code, 200, JSON.stringify(r)); return r; };
+const endCritique = () => asAdmin("/api/admin/critique/end");
+// The next critique, always a different project so it is a new one.
+let lastProject = 1;
+const freshCritique = async () => { lastProject = (lastProject % 5) + 1; await endCritique(); return openCritique(lastProject); };
+
+async function main() {
+  fs.mkdirSync(OUT, { recursive: true });
+  let siteDir;
+  if (!API_ONLY) {
+    siteDir = buildArg > 0 ? path.resolve(process.argv[buildArg + 1]) : path.join(fs.mkdtempSync(path.join(os.tmpdir(), "critique-limit-site-")), "build");
+  }
+  if (siteDir && !fs.existsSync(path.join(siteDir, "index.html"))) {
+    console.log("Building the site…");
+    const { NODE_ENV, ...env } = process.env;
+    const log = execSync("npx react-scripts build", { cwd: FRONTEND, env: { ...env, CI: "false", REACT_APP_API_URL: BUILT_API, REACT_APP_ADMIN_WALLET: admin.wallet, PUBLIC_URL: "/", GENERATE_SOURCEMAP: "false", BUILD_PATH: siteDir } }).toString();
+    const mine = log.split("\n\n").filter((b) => /critiqueSend|CritiqueLimit|Transfer\.js|Dapp\.js/.test(b));
+    if (mine.length) console.log(`  lint: ${mine.join("\n")}`);
+  }
+  if (process.argv.includes("--build-only")) return process.exit(0);
+
+  await startChain();
+  const mongod = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
+  // Set before server.js loads .env, which never overrides an existing value.
+  Object.assign(process.env, {
+    MONGO_URI: mongod.getUri(DB), ADMIN_WALLET: admin.checksum, ETHERSCAN_API_KEY: "test", PORT: String(API_PORT),
+    NODE_ENV: "production", FRONTEND_URL: SITE, ALCHEMY_API_KEY: "", SEPOLIA_RPC_URL: "", SEPOLIA_PRIVATE_KEY: ""
+  });
+  const log = console.log;
+  const quiet = fs.createWriteStream(path.join(OUT, "server.log"));
+  const isOurs = (s) => /^\s{2}(ok|FAIL|lint)|^\n?[A-Z#1-9].*…$|^\n?(API|SITE|Critique)/.test(String(s));
+  console.log = (...a) => (isOurs(a[0]) ? log(...a) : quiet.write(`${a.join(" ")}\n`));
+  console.warn = (...a) => quiet.write(`${a.join(" ")}\n`);
+  console.error = (...a) => quiet.write(`${a.map((x) => x?.stack || x).join(" ")}\n`);
+  require("../server.js");
+  const mongoose = require("mongoose");
+  await mongoose.connection.asPromise();
+  assert.ok(mongoose.connection.name === DB && mongoose.connection.host === "127.0.0.1", "not the throwaway database");
+
+  const Profile = require("../models/Profiles");
+  const Project = require("../models/Project");
+  const Whitelist = require("../models/Whitelist");
+  const Transaction = require("../models/Transaction");
+  const Hold = require("../models/InvestmentHold");
+  const Critique = require("../models/Critique");
+  const lib = require("../lib/critique");
+  await Promise.all([Critique.init(), Hold.init(), Transaction.init()]);
+
+  const image = "data:image/gif;base64,R0lGODlhAQABAIAAAMLCwgAAACH5BAAAAAAALAAAAAABAAEAAAICRAEAOw==";
+  await Profile.create(everyone.map((p) => ({ wallet: p.wallet, name: p.name, birthday: "2000-01-01", starSign: "Capricorn" })));
+  await Whitelist.create(everyone.map((p) => ({ wallet: p.wallet, addedBy: "test" })));
+  for (const p of Object.values(P)) for (let n = 1; n <= 5; n++) await Project.create({ authorWallet: p.wallet, projectNumber: n, title: `${p.name} P${n}`, description: "Oil on canvas", image });
+  // Site balances to match the chain, dated before any critique.
+  await Transaction.create(everyone.map((p) => ({ fromWallet: "system", toWallet: p.wallet, amount: 1000000, type: "manualAdjustment", description: "Manual adjustment: test start", timestamp: new Date(Date.now() - 864e5) })));
+  await Critique.syncIndexes();
+  const started = Date.now();
+  etherscanUp = true;
+  assert.strictEqual((await asAdmin("/api/admin/chain-sync/commit", { since: new Date(started - 36e5).toISOString(), project: 1 })).code, 200);
+  etherscanUp = false;
+
+  const { Ana, Ben, Cal, Dee, Eli, Fay, Gus, Hal, Ivy, Jo } = P;
+  // Uses up part of a student's limit with a submitted send.
+  const spend = async (from, to, amount) => {
+    const r = await reserve(from, to, amount, { confirmRepeat: true });
+    assert.strictEqual(r.status, "ok", JSON.stringify(r));
+    const txHash = await transfer(from, to, amount);
+    assert.ok((await post("/api/critique/submitted", { holdId: r.id, txHash })).ok);
+    return { ...r, txHash };
+  };
+
+  if (runs("api")) {
+  console.log("\nAPI: opening and ending");
+  await check("outside a critique there is no limit", async () => {
+    assert.deepStrictEqual(await status(Ana), { open: false });
+    assert.strictEqual((await reserve(Ana, Ben, 500000)).status, "exempt");
+    assert.strictEqual(await Hold.countDocuments(), 0);
+  });
+  await check("only the admin's signature opens or ends a critique", async () => {
+    assert.strictEqual((await asAdmin("/api/admin/critique/open", { project: 1 }, Ana.signer)).code, 403);
+    assert.strictEqual((await asAdmin("/api/admin/critique/end", {}, Ana.signer)).code, 403);
+    assert.strictEqual(await Critique.countDocuments(), 0);
+  });
+  await check("opening shows in the dashboard and credits that project", async () => {
+    await freshCritique();
+    const d = await dashboard();
+    assert.strictEqual(d.critique.open, true);
+    assert.strictEqual(d.critique.project, lastProject);
+    assert.strictEqual(d.activeCritique.project, lastProject);
+  });
+  await check("a top-up (same project) resets nobody; two at once open one critique", async () => {
+    await spend(Ana, Ben, 9000);
+    const before = (await dashboard()).critique.openedAt;
+    const again = await Promise.all([openCritique(lastProject), openCritique(lastProject)]);
+    assert.ok(again.every((r) => r.opened === false));
+    assert.strictEqual((await dashboard()).critique.openedAt, before);
+    assert.strictEqual((await status(Ana)).remaining, 1000);
+    assert.strictEqual(await Critique.countDocuments({ open: true }), 1);
+  });
+
+  console.log("\nAPI: the limit");
+  await check("#1 after 9,000: 1,001 is refused, 1,000 is allowed, then nothing is left", async () => {
+    const over = await reserve(Ana, Cal, 1001);
+    assert.strictEqual(over.status, "over");
+    assert.strictEqual(over.remaining, 1000);
+    assert.strictEqual((await reserve(Ana, Cal, 1000)).status, "ok");
+    assert.strictEqual((await reserve(Ana, Cal, 1)).status, "over");
+  });
+  await check("ten sends at the same moment can't pass the limit together", async () => {
+    const all = await Promise.all(Array.from({ length: 10 }, () => reserve(Dee, Ben, 2000, { confirmRepeat: true })));
+    assert.strictEqual(all.filter((r) => r.status === "ok").length, 5);
+    assert.strictEqual((await status(Dee)).invested, 10000);
+  });
+  await check("#3 a submitted send counts at once, and once after the sync", async () => {
+    const s = await spend(Eli, Ben, 2500);
+    assert.strictEqual((await status(Eli)).invested, 2500);
+    assert.strictEqual(await Transaction.countDocuments({ txHash: s.txHash }), 0, "not in the ledger yet");
+    await sync();
+    assert.strictEqual(await Transaction.countDocuments({ txHash: s.txHash }), 1);
+    assert.strictEqual((await status(Eli)).invested, 2500);
+    await sync();
+    assert.strictEqual((await status(Eli)).invested, 2500);
+  });
+  await check("#3 project-page recording and the sync together still count once", async () => {
+    const s = await spend(Eli, Cal, 500);
+    const project = await Project.findOne({ authorWallet: Cal.wallet, projectNumber: lastProject });
+    await post("/api/projects/send-coin", { fromWallet: Eli.checksum, toWallet: Cal.checksum, amount: 500, projectId: project._id, txHash: s.txHash });
+    assert.strictEqual((await status(Eli)).invested, 3000);
+    await sync();
+    assert.strictEqual((await status(Eli)).invested, 3000);
+  });
+  await check("#3 a hash the browser never reported is matched to its imported transfer", async () => {
+    const r = await reserve(Eli, Gus, 700);
+    assert.strictEqual(r.status, "ok");
+    await transfer(Eli, Gus, 700);
+    await sync();
+    assert.strictEqual((await status(Eli)).invested, 3700);
+  });
+  await check("#4 a cancelled send frees its amount", async () => {
+    const r = await reserve(Fay, Ben, 6000);
+    assert.strictEqual((await status(Fay)).remaining, 4000);
+    await post("/api/critique/release", { holdId: r.id });
+    assert.strictEqual((await status(Fay)).remaining, 10000);
+  });
+  await check("an abandoned MetaMask prompt frees up after 10 minutes, and counts again if confirmed late", async () => {
+    const r = await reserve(Fay, Ben, 6000, { confirmRepeat: true });
+    await Hold.updateOne({ holdId: r.id }, { createdAt: new Date(Date.now() - lib.PENDING_MS - 1000) });
+    assert.strictEqual((await status(Fay)).remaining, 10000);
+    await post("/api/critique/submitted", { holdId: r.id, txHash: await transfer(Fay, Ben, 6000) });
+    assert.strictEqual((await status(Fay)).remaining, 4000);
+  });
+  await check("a sped-up transaction (new hash) still counts once with the page closed", async () => {
+    const r = await reserve(Fay, Cal, 1000);
+    await post("/api/critique/submitted", { holdId: r.id, txHash: fakeHash() }); // the replaced one
+    await transfer(Fay, Cal, 1000);
+    await sync();
+    assert.strictEqual((await status(Fay)).invested, 7000);
+  });
+  await check("a transaction that never lands is freed after 30 minutes, but not during an Etherscan outage", async () => {
+    const r = await reserve(Fay, Gus, 1000);
+    await post("/api/critique/submitted", { holdId: r.id, txHash: fakeHash() });
+    await sync();
+    assert.strictEqual((await status(Fay)).invested, 8000);
+    await Hold.updateOne({ holdId: r.id }, { submittedAt: new Date(Date.now() - lib.DROPPED_MS - 1000) });
+    assert.strictEqual((await asAdmin("/api/admin/chain-sync/run")).code, 502);
+    assert.strictEqual((await status(Fay)).invested, 8000);
+    await sync();
+    assert.strictEqual((await status(Fay)).invested, 7000);
+  });
+  await check("#5 the same amount to the same person asks first, for 5 minutes", async () => {
+    await spend(Hal, Ben, 300);
+    assert.strictEqual((await reserve(Hal, Ben, 300)).status, "repeat");
+    const others = [await reserve(Hal, Ben, 301), await reserve(Hal, Cal, 300)];
+    assert.ok(others.every((r) => r.status === "ok"));
+    const yes = await reserve(Hal, Ben, 300, { confirmRepeat: true });
+    assert.strictEqual(yes.status, "ok");
+    await post("/api/critique/release", { holdId: yes.id });
+    await Hold.updateMany({ fromWallet: Hal.wallet }, { createdAt: new Date(Date.now() - lib.REPEAT_MS - 1000), submittedAt: new Date(Date.now() - lib.REPEAT_MS - 1000) });
+    assert.strictEqual((await reserve(Hal, Ben, 300)).status, "ok");
+  });
+  await check("#6 the admin wallet has no limit", async () => {
+    assert.strictEqual((await reserve(admin, Ben, 250000)).status, "exempt");
+    assert.strictEqual((await status(admin)).exempt, true);
+  });
+  await check("#7 a new critique gives a fresh 10,000, including to someone with a send in progress", async () => {
+    await reserve(Hal, Gus, 900);
+    await new Promise((r) => setTimeout(r, 1100)); // block times are whole seconds
+    await freshCritique();
+    for (const p of Object.values(P)) assert.strictEqual((await status(p)).remaining, 10000, p.name);
+  });
+  await check("malformed requests are refused", async () => {
+    for (const amount of [0, -5, 1.5, "100", null, 1e20]) assert.strictEqual((await reserve(Ana, Ben, amount)).code, 400, String(amount));
+    assert.strictEqual((await post("/api/critique/reserve", { holdId: { $ne: 1 }, fromWallet: Ana.wallet, toWallet: Ben.wallet, amount: 5 })).code, 400);
+    assert.strictEqual((await post("/api/critique/submitted", { holdId: newId(), txHash: "0x12" })).code, 400);
+  });
+
+  console.log("\nAPI: what counts");
+  await check("grants, bounty payouts and manual adjustments don't count", async () => {
+    await transfer(admin, Ana, 5000);
+    await transfer(admin, Ana, 4000);
+    await sync();
+    const grant = await Transaction.findOne({ type: "adminGrant", amount: 4000 });
+    assert.strictEqual((await asAdmin("/api/admin/grants/category", { transactionId: grant._id, category: "bountyPayout" })).code, 200);
+    await asAdmin("/api/admin/ledger/adjust", { wallet: Ana.wallet, amount: -3000, note: "test" });
+    assert.strictEqual((await status(Ana)).invested, 0);
+  });
+  await check("an investment the admin recorded counts", async () => {
+    await asAdmin("/api/admin/ledger/adjust", { wallet: Ben.wallet, amount: 1200, note: "Ana" });
+    const adj = await Transaction.findOne({ type: "manualAdjustment", toWallet: Ben.wallet, amount: 1200 });
+    const r = await asAdmin("/api/admin/recategorize/commit", { ids: [String(adj._id)], investor: Ana.wallet });
+    assert.strictEqual(r.code, 200, JSON.stringify(r));
+    assert.strictEqual((await status(Ana)).invested, 1200);
+  });
+  let outside;
+  await check("a transfer sent outside the site is imported, counts, and is flagged when it goes over", async () => {
+    await new Promise((r) => setTimeout(r, 1100)); // block times are whole seconds; don't share one with the opening
+    await transfer(Ivy, Ben, 8000);
+    outside = await transfer(Ivy, Cal, 3500);
+    const r = await sync();
+    const row = await Transaction.findOne({ txHash: outside });
+    assert.strictEqual(row.amount, 3500, "imported in full");
+    assert.strictEqual((await status(Ivy)).remaining, 0, `sent ${row.timestamp.toISOString()}, critique opened ${(await dashboard()).critique.openedAt}`);
+    const flags = (await dashboard()).overLimit;
+    assert.deepStrictEqual(r.overLimit, flags);
+    assert.strictEqual(flags.length, 1);
+    assert.deepStrictEqual([flags[0].name, flags[0].over, flags[0].project], ["Ivy", 1500, lastProject]);
+    assert.deepStrictEqual(flags[0].transactions.map((t) => t.txHash), [outside]);
+    assert.strictEqual((await Project.findOne({ authorWallet: Cal.wallet, projectNumber: lastProject })).totalReceived, 3500);
+  });
+  await check("the flag stays after the critique ends; sends after the end aren't counted", async () => {
+    await new Promise((r) => setTimeout(r, 1100));
+    await endCritique();
+    await new Promise((r) => setTimeout(r, 1100));
+    await transfer(Ivy, Dee, 9999);
+    await sync();
+    const d = await dashboard();
+    assert.strictEqual(d.critique.open, false);
+    assert.strictEqual(d.overLimit[0].over, 1500);
+  });
+  await check("marking a send as a duplicate gives the amount back and clears the flag", async () => {
+    const row = await Transaction.findOne({ txHash: outside });
+    assert.strictEqual((await asAdmin("/api/admin/duplicates/commit", { transactionId: row._id })).code, 200);
+    assert.deepStrictEqual((await dashboard()).overLimit, []);
+    await freshCritique();
+    const s = await spend(Jo, Ben, 4000);
+    await sync();
+    await asAdmin("/api/admin/duplicates/commit", { transactionId: (await Transaction.findOne({ txHash: s.txHash }))._id });
+    assert.strictEqual((await status(Jo)).remaining, 10000, "its hold doesn't bring it back");
+  });
+  await check("holds never touch balances", async () => {
+    const before = await (await call(`${API}/api/explorer/balance/${Gus.wallet}`)).json();
+    await reserve(Gus, Ben, 5000);
+    const after = await (await call(`${API}/api/explorer/balance/${Gus.wallet}`)).json();
+    assert.deepStrictEqual(after, before);
+  });
+  await check("a class behind one address isn't cut off by the site-wide request limit", async () => {
+    for (let i = 0; i < 15; i++) for (const p of Object.values(P)) assert.strictEqual((await realFetch(`${API}/api/critique/status/${p.wallet}`)).status, 200);
+  });
+
+  }
+
+  if (!API_ONLY) await site({ siteDir, Transaction, freshCritique, spend });
+
+  if (runs("api")) {
+  console.log("\nAPI: archive and clear");
+  await check("the archive's coverage check accepts the new collections", async () => {
+    const { createArchive } = require("../lib/archiveSnapshot");
+    const { verifyData } = require("../lib/archiveVerify");
+    const SemesterArchive = require("../models/SemesterArchive");
+    const a = await createArchive({ name: "Check", description: "t", archivedBy: admin.wallet });
+    const saved = await SemesterArchive.findById(a._id).lean();
+    const r = await verifyData(saved, { manifestText: fs.readFileSync(path.resolve(__dirname, "../../ARCHIVE-MANIFEST.md"), "utf8") });
+    assert.deepStrictEqual(r.checks[0].failures, []);
+  });
+  await check("clearing the semester's critiques leaves none open", async () => {
+    await lib.clearAll();
+    assert.strictEqual(await Critique.countDocuments() + await Hold.countDocuments(), 0);
+    assert.deepStrictEqual(await status(Ana), { open: false });
+  });
+  }
+
+  console.log(`\nCritique limit: ${passed} passed, ${failures.length} failed.   Screenshots and server log: ${OUT}`);
+  await mongoose.disconnect();
+  await mongod.stop();
+  process.exit(failures.length ? 1 : 0);
+}
+
+async function site({ siteDir, Transaction, freshCritique, spend }) {
+  const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png" };
+  http.createServer((req, res) => {
+    let file = path.join(siteDir, decodeURIComponent(req.url.split("?")[0]));
+    if (!file.startsWith(siteDir) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(siteDir, "index.html");
+    res.writeHead(200, { "Content-Type": types[path.extname(file)] || "application/octet-stream" });
+    fs.createReadStream(file).pipe(res);
+  }).listen(SITE_PORT);
+
+  const { chromium } = require("playwright-core");
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+
+  // A page with a scripted MetaMask. `mm.mode`: approve | reject | fail.
+  const openAs = async (p, url, viewport = { width: 390, height: 844 }) => {
+    const context = await browser.newContext({ viewport, isMobile: viewport.width < 500, hasTouch: viewport.width < 500 });
+    const mm = { account: p, mode: "approve", prompts: 0, dialogs: [], errors: [], blockCritique: false };
+    await context.exposeFunction("__wallet", async (method, params) => {
+      try {
+        if (method === "eth_requestAccounts" || method === "eth_accounts") return { result: [mm.account.wallet] };
+        if (method === "personal_sign") return { result: await mm.account.signer.signMessage(ethers.utils.arrayify(params[0])) };
+        if (method === "eth_sendTransaction") {
+          mm.prompts++;
+          await new Promise((r) => setTimeout(r, 300));
+          if (mm.mode === "reject") return { error: { code: 4001, message: "User rejected the request." } };
+          if (mm.mode === "fail") return { error: { code: -32603, message: "insufficient funds for gas" } };
+        }
+        return { result: await chain.request({ method, params }) };
+      } catch (err) { return { error: { code: err.code || -32603, message: err.message } }; }
+    });
+    await context.addInitScript(() => {
+      window.ethereum = {
+        on() {}, removeListener() {},
+        request: async ({ method, params = [] }) => {
+          const r = await window.__wallet(method, params);
+          if (r.error) throw Object.assign(new Error(r.error.message), r.error);
+          return r.result;
+        }
+      };
+    });
+    const page = await context.newPage();
+    page.on("dialog", (d) => { mm.dialogs.push(d.message()); d.accept(); });
+    page.on("pageerror", (e) => mm.errors.push(e.message));
+    await page.route(`${BUILT_API}/**`, async (r) => {
+      const req = r.request();
+      if (mm.blockCritique && req.url().includes("/api/critique/")) return r.abort();
+      const res = await call(req.url().replace(BUILT_API, API), { method: req.method(), headers: req.headers(), body: req.postData() ?? undefined });
+      return r.fulfill({ status: res.status, headers: res.headers, body: await res.text() }).catch(() => {});
+    });
+    await page.goto(SITE + url);
+    return { page, mm, context };
+  };
+  const expectText = (page, text) => page.getByText(text).first().waitFor({ timeout: 15000 });
+  const homeSend = async (page, to, amount) => {
+    await page.fill('input[name="amount"]', String(amount));
+    await page.fill('input[name="to"]', to.checksum);
+    await page.click('input[type="submit"]');
+  };
+  const card = (page, p) => page.locator("div", { has: page.locator(`h4:text-is("${p.name} P1")`) }).filter({ has: page.locator('input[placeholder="Amount"]') }).last();
+  const projectSend = async (page, to, amount) => {
+    await card(page, to).locator('input[placeholder="Amount"]').fill(String(amount));
+    await card(page, to).getByRole("button", { name: "Send CritCoin" }).click();
+  };
+  const noSidewaysScroll = async (page) => {
+    const [doc, inner] = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+    assert.ok(doc <= inner, `page is ${doc}px wide in a ${inner}px window`);
+  };
+  const onChain = async (from) => (await chain.request({ method: "eth_getLogs", params: [{ fromBlock: "0x0", address: TOKEN, topics: [iface.getEventTopic("Transfer"), ethers.utils.hexZeroPad(from.wallet, 32)] }] })).length;
+  const { Ana, Ben, Cal, Dee, Eli, Fay, Gus, Hal } = P;
+  const until = async (fn, what) => { for (let i = 0; i < 100; i++) { if (await fn()) return; await new Promise((r) => setTimeout(r, 100)); } throw new Error(`timed out: ${what}`); };
+
+  console.log("\nSITE: send forms at phone width (390px)");
+  await freshCritique();
+
+  if (runs("home")) await check("#1 homepage: 9,000 sends, 1,001 is refused without MetaMask, 1,000 sends", async () => {
+    const { page, mm, context } = await openAs(Ana, "/");
+    await page.getByText("Connect Wallet").first().click();
+    await expectText(page, /0 invested this critique,\s*10,000 left/);
+    await homeSend(page, Ben, 9000);
+    await expectText(page, /9,000 invested this critique,\s*1,000 left/);
+    await homeSend(page, Cal, 1001);
+    await expectText(page, "That's more than you have left. You can invest up to 1,000 more CritCoin this critique.");
+    assert.strictEqual(mm.prompts, 1, "MetaMask opened for a refused send");
+    await noSidewaysScroll(page);
+    await page.locator("form").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(OUT, "homepage-over.png") });
+    await homeSend(page, Cal, 1000);
+    await expectText(page, /10,000 invested this critique,\s*0 left/);
+    assert.strictEqual(mm.prompts, 2);
+    assert.deepStrictEqual(mm.errors, []);
+    await context.close();
+  });
+  if (runs("projects")) await check("#2 6,000 on the homepage leaves 4,000 on the project page", async () => {
+    const home = await openAs(Dee, "/");
+    await home.page.getByText("Connect Wallet").first().click();
+    await home.page.fill('input[name="amount"]', "1");
+    await homeSend(home.page, Ben, 6000);
+    await expectText(home.page, /6,000 invested this critique,\s*4,000 left/);
+    await home.context.close();
+
+    const { page, mm, context } = await openAs(Dee, "/projects");
+    await card(page, Cal).getByText(/6,000 invested this critique,\s*4,000 left/).waitFor({ timeout: 15000 });
+    assert.strictEqual(await page.getByText("in the last 24 hours").count(), 0, "24-hour counter still showing");
+    await projectSend(page, Cal, 4001);
+    await card(page, Cal).getByText("You can invest up to 4,000 more CritCoin this critique.").waitFor({ timeout: 15000 });
+    assert.strictEqual(mm.prompts, 0);
+    await noSidewaysScroll(page);
+    await card(page, Cal).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(OUT, "projects-over.png") });
+    await projectSend(page, Cal, 4000);
+    await card(page, Cal).getByText(/10,000 invested this critique,\s*0 left/).waitFor({ timeout: 15000 });
+    await until(() => Transaction.exists({ fromWallet: Dee.wallet, toWallet: Cal.wallet, amount: 4000 }), "project send recorded");
+    assert.deepStrictEqual(mm.errors, []);
+    await context.close();
+  });
+  for (const [where, p] of [["homepage", Eli], ["project page", Fay]]) {
+    if (!runs(where === "homepage" ? "home" : "projects")) continue;
+    await check(`#4 ${where}: a double click sends once; cancelled and failed sends use nothing`, async () => {
+      const isHome = where === "homepage";
+      const { page, mm, context } = await openAs(p, isHome ? "/" : "/projects");
+      if (isHome) await page.getByText("Connect Wallet").first().click();
+      await expectText(page, /10,000 left/);
+      const send = (to, amount) => (isHome ? homeSend(page, to, amount) : projectSend(page, to, amount));
+      for (const mode of ["reject", "fail"]) {
+        mm.mode = mode;
+        await send(Ben, mode === "reject" ? 2000 : 2100);
+        await until(() => mm.prompts === (mode === "reject" ? 1 : 2), "MetaMask to open");
+        await until(async () => (await status(p)).remaining === 10000, "amount to be freed");
+        await expectText(page, /0 invested this critique,\s*10,000 left/);
+      }
+      mm.mode = "approve";
+      const before = await onChain(p);
+      if (isHome) { await page.fill('input[name="amount"]', "1500"); await page.fill('input[name="to"]', Cal.checksum); }
+      else await card(page, Cal).locator('input[placeholder="Amount"]').fill("1500");
+      const button = isHome ? page.locator('input[type="submit"]') : card(page, Cal).getByRole("button", { name: "Send CritCoin" });
+      // Two clicks in the same tick: faster than any re-render could disable it.
+      await button.evaluate((b) => { b.click(); b.click(); });
+      await expectText(page, /1,500 invested this critique/);
+      await page.waitForTimeout(1500);
+      assert.strictEqual(mm.prompts, 3);
+      assert.strictEqual(await onChain(p), before + 1);
+      await context.close();
+    });
+    await check(`#5 ${where}: repeating a send asks first`, async () => {
+      const isHome = where === "homepage";
+      const { page, mm, context } = await openAs(p, isHome ? "/" : "/projects");
+      if (isHome) await page.getByText("Connect Wallet").first().click();
+      await expectText(page, /1,500 invested/);
+      const send = () => (isHome ? homeSend(page, Cal, 1500) : projectSend(page, Cal, 1500));
+      await send();
+      await expectText(page, /You already sent 1,500 CritCoin to .* in the last 5 minutes/);
+      await page.getByRole("alertdialog").scrollIntoViewIfNeeded();
+      await noSidewaysScroll(page);
+      await page.screenshot({ path: path.join(OUT, `${isHome ? "homepage" : "projects"}-repeat.png`) });
+      await page.getByRole("button", { name: "Don't send" }).click();
+      await page.getByRole("alertdialog").waitFor({ state: "detached" });
+      assert.strictEqual(mm.prompts, 0);
+      await send();
+      await page.getByRole("button", { name: "Send again" }).click();
+      await expectText(page, /3,000 invested/);
+      assert.strictEqual(mm.prompts, 1);
+      await context.close();
+    });
+    await check(`${where}: if the limit can't be checked MetaMask stays shut, and Retry works`, async () => {
+      const isHome = where === "homepage";
+      const { page, mm, context } = await openAs(p, isHome ? "/" : "/projects");
+      if (isHome) await page.getByText("Connect Wallet").first().click();
+      await expectText(page, /3,000 invested/);
+      mm.blockCritique = true;
+      await (isHome ? homeSend(page, Gus, 200) : projectSend(page, Gus, 200));
+      await expectText(page, "Couldn't check your critique limit, so nothing was sent.");
+      assert.strictEqual(mm.prompts, 0);
+      await page.getByRole("alert").first().scrollIntoViewIfNeeded();
+      await page.screenshot({ path: path.join(OUT, `${isHome ? "homepage" : "projects"}-unavailable.png`) });
+      mm.blockCritique = false;
+      await page.getByRole("alert").getByRole("button", { name: "Retry" }).click();
+      await expectText(page, /3,200 invested/);
+      assert.strictEqual(mm.prompts, 1);
+      await context.close();
+    });
+  }
+  if (runs("home")) await check("a hash that couldn't be reported is delivered when the student comes back", async () => {
+    const { page, mm, context } = await openAs(Hal, "/");
+    await page.getByText("Connect Wallet").first().click();
+    await expectText(page, /10,000 left/);
+    await page.route(`${BUILT_API}/api/critique/submitted`, (r) => r.abort());
+    await homeSend(page, Ben, 2500);
+    await until(() => mm.prompts === 1, "MetaMask");
+    await page.waitForTimeout(1000);
+    await page.unroute(`${BUILT_API}/api/critique/submitted`);
+    await page.reload();
+    await page.getByText("Connect Wallet").first().click();
+    await until(async () => { const s = await status(Hal); return s.invested === 2500 && s.unconfirmed === 0; }, "report");
+    await context.close();
+  });
+  if (runs("projects")) await check("switching MetaMask to another account stops the send", async () => {
+    const { page, mm, context } = await openAs(Hal, "/projects");
+    await expectText(page, /invested this critique/);
+    mm.account = Gus;
+    await projectSend(page, Cal, 100);
+    await expectText(page, "MetaMask has switched to a different account.");
+    assert.strictEqual(mm.prompts, 0);
+    await context.close();
+  });
+  if (runs("admin")) await check("#6 the admin wallet sends 50,000 during a critique, even with the limit check down", async () => {
+    const { page, mm, context } = await openAs(admin, "/");
+    mm.blockCritique = true;
+    await page.getByText("Connect Wallet").first().click();
+    await page.locator('input[name="amount"]').waitFor();
+    const before = await onChain(admin);
+    await homeSend(page, Ben, 50000);
+    await until(async () => await onChain(admin) === before + 1, "admin transfer");
+    await context.close();
+  });
+
+  if (runs("admin")) {
+  console.log("\nSITE: Admin");
+  await check("End critique, open one from the deploy screen, top up, and see the flag", async () => {
+    await spend(Ana, Ben, 9000);
+    await spend(Ana, Cal, 1000);
+    await transfer(Ana, Gus, 2500); // straight from MetaMask, already at 10,000
+    await sync();
+    const { page, mm, context } = await openAs(admin, "/admin", { width: 1366, height: 900 });
+    await expectText(page, /Critique open: Project \d/);
+    await expectText(page, /is 2,500 over in the Project/);
+    await page.screenshot({ path: path.join(OUT, "admin-open.png") });
+    await page.getByRole("button", { name: "End critique" }).click();
+    await expectText(page, "No critique open");
+
+    etherscanUp = true;
+    await page.getByRole("button", { name: "Open a critique" }).click();
+    const deploy = page.getByRole("button", { name: "🚀 Deploy", exact: true });
+    await expectText(page, "Choose which critique it's for.");
+    await page.getByRole("button", { name: "Select none" }).click();
+    const tick = () => page.locator("tr", { hasText: "Jo" }).locator('input[type="checkbox"]').first().check();
+    await tick();
+    assert.ok(await deploy.isDisabled(), "deploy allowed before a critique was chosen");
+    const select = page.locator("select").first();
+    await select.selectOption("1");
+    await select.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(OUT, "admin-deploy.png") });
+    await deploy.click();
+    await expectText(page, "Critique open: Project 1");
+    await expectText(page, /Synced: \d+ transfer/);
+    assert.ok(mm.dialogs.some((d) => d.includes("This opens the Project 1 critique")));
+    const openedAt = (await dashboard()).critique.openedAt;
+
+    assert.strictEqual(await select.inputValue(), "1");
+    await page.getByRole("button", { name: "Select none" }).click();
+    await tick();
+    await deploy.click();
+    await until(() => mm.dialogs.some((d) => d.includes("Nobody's limit is reset")), "top-up confirmation");
+    await until(() => mm.prompts === 2, "top-up transfer");
+    await expectText(page, /Synced: 1 transfer/);
+    etherscanUp = false;
+    assert.strictEqual((await dashboard()).critique.openedAt, openedAt);
+    assert.deepStrictEqual(mm.errors, []);
+    await context.close();
+  });
+  await check("outside a critique the project page is as before: 24-hour counter, no limit", async () => {
+    await endCritique();
+    const { page, mm, context } = await openAs(Ana, "/projects");
+    await expectText(page, "in the last 24 hours");
+    assert.strictEqual(await page.getByText("this critique").count(), 0);
+    await projectSend(page, Ben, 20000);
+    await until(() => Transaction.exists({ fromWallet: Ana.wallet, toWallet: Ben.wallet, amount: 20000 }), "send recorded");
+    assert.strictEqual(mm.prompts, 1);
+    await context.close();
+  });
+  }
+  await browser.close();
+}
+
+main().catch((err) => { process.stdout.write(`${err.stack}\n`); process.exit(2); });

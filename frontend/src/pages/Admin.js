@@ -89,8 +89,10 @@ export default function Admin() {
   const [deployStatus, setDeployStatus] = useState({}); // wallet -> { state, hash, error }
   const [deployRunning, setDeployRunning] = useState(false);
   const [deployMessage, setDeployMessage] = useState(null); // { tone, text }
-  // "Critique for" on the deploy screen. null = keep the current active critique.
+  // "Critique for" on the deploy screen. null = not chosen: tops up the open
+  // critique, or, with none open, has to be chosen. 0 = send without opening one.
   const [deployProject, setDeployProject] = useState(null);
+  const [critiqueEnding, setCritiqueEnding] = useState(false);
   // Send gas: Sepolia ETH top-ups from the admin's MetaMask. Never touches the ledger.
   const [gasBalances, setGasBalances] = useState({}); // wallet -> BigNumber wei
   const [gasLow, setGasLow] = useState(DEFAULT_GAS_LOW);
@@ -773,6 +775,24 @@ export default function Admin() {
     }
   };
 
+  // End the open critique: sending has no limit until the next one is opened.
+  const endCritique = async () => {
+    const { project } = dashboard.critique;
+    if (!window.confirm(`End the Project ${project} critique?\n\nStudents can then send without a limit. Opening it again later starts a new critique, with a fresh ${dashboard.critiqueLimit.toLocaleString()} for everyone.`)) return;
+    setCritiqueEnding(true);
+    try {
+      const res = await postWithSignature(`${API.admin}/critique/end`, 'admin_post_critique_end');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return alert(`Couldn't end the critique: ${data.error || res.status}`);
+      setDashboard((d) => ({ ...d, critique: data.critique, overLimit: data.overLimit }));
+    } catch (err) {
+      console.error("End critique error:", err);
+      alert("Couldn't end the critique. Please check your wallet connection.");
+    } finally {
+      setCritiqueEnding(false);
+    }
+  };
+
   const setDeployRow = (address, row) =>
     setDeployStatus((prev) => ({ ...prev, [address]: row }));
 
@@ -784,6 +804,7 @@ export default function Admin() {
       const res = await postWithSignature(`${API.admin}/chain-sync/run`, 'admin_post_chain_sync_run');
       const data = await res.json();
       const students = await fetchDeployRoster(sent);
+      if (data.overLimit) setDashboard((d) => ({ ...d, overLimit: data.overLimit }));
       if (!res.ok) {
         setDeployMessage({ tone: "negative", text: `Transfers sent, but the sync failed: ${data.error}. The auto-sync will retry within 5 minutes.` });
         return;
@@ -799,6 +820,14 @@ export default function Admin() {
     }
   };
 
+  // What this deploy does to the critique. `current` is the open critique's
+  // project, `project` the chosen one: null = still to choose, 0 = none.
+  const deployCritique = () => {
+    const current = dashboard.critique?.open ? dashboard.critique.project : null;
+    const project = deployProject ?? current;
+    return { current, project, opening: Boolean(project) && project !== current };
+  };
+
   const runDeploy = async () => {
     const amount = Number(deployAmount);
     const recipients = (deployRoster || []).filter((s) => deploySelected[s.wallet] && !s.isAdmin);
@@ -809,26 +838,18 @@ export default function Admin() {
     if (!window.ethereum) return stop("MetaMask not found.");
 
     const total = amount * recipients.length;
-    const current = dashboard.activeCritique?.project || null;
-    const project = deployProject ?? current;
-    const changing = Boolean(project) && project !== current;
-    if (!window.confirm(`Deploy ${amount.toLocaleString()} to ${recipients.length} student(s) = ${total.toLocaleString()} CritCoin total?` +
-      (changing ? `\n\nThis also sets the active critique to Project ${project} before the first transfer.` : ""))) return;
+    const { current, project, opening } = deployCritique();
+    if (project === null) return stop("Choose which critique this deploy is for, or \"No critique\".");
+    const limit = dashboard.critiqueLimit?.toLocaleString();
+    if (!window.confirm(`Deploy ${amount.toLocaleString()} to ${recipients.length} student(s) = ${total.toLocaleString()} CritCoin total?\n\n` +
+      (!opening
+        ? current ? `The Project ${current} critique stays open. Nobody's limit is reset.` : "No critique is opened, so students can send without a limit."
+        : current
+          ? `This ends the Project ${current} critique and opens Project ${project}, with a fresh ${limit} limit for everyone.`
+          : `This opens the Project ${project} critique. Each student can invest up to ${limit} until you end it.`))) return;
 
     setDeployRunning(true);
     try {
-      // --- Active critique first, so every send from here on (and any student
-      // investment that follows) is credited to the right project, even if the
-      // run is stopped partway.
-      if (changing) {
-        setDeployMessage({ tone: "muted", text: `Setting the active critique to Project ${project}…` });
-        const res = await postWithSignature(`${API.admin}/chain-sync/active-project`, 'admin_post_chain_sync_active_project', { project });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) return stop(`Couldn't set the active critique: ${data.error || res.status}. Nothing was sent.`);
-        setDashboard((d) => ({ ...d, activeCritique: { project: data.project, updatedAt: data.updatedAt } }));
-        setDeployProject(null);
-      }
-
       // --- Preflight, all through MetaMask's provider. Nothing is sent on failure.
       setDeployMessage({ tone: "muted", text: "Preflight: checking wallet, network and balance…" });
       // "any" reads the current network even if MetaMask switched since connect.
@@ -847,6 +868,18 @@ export default function Admin() {
       const held = await contract.balanceOf(from);
       if (held.lt(units.mul(recipients.length))) {
         return stop(`The admin wallet holds ${ethers.utils.formatUnits(held, TOKEN_DECIMALS)} CritCoin; this run needs ${total.toLocaleString()}. Nothing was sent.`);
+      }
+
+      // --- Open the critique before the first transfer, so every investment that
+      // follows is credited to the right project and counts toward the limit,
+      // even if the run is stopped partway.
+      if (opening) {
+        setDeployMessage({ tone: "muted", text: `Opening the Project ${project} critique…` });
+        const res = await postWithSignature(`${API.admin}/critique/open`, 'admin_post_critique_open', { project });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) return stop(`Couldn't open the critique: ${data.error || res.status}. Nothing was sent.`);
+        setDashboard((d) => ({ ...d, activeCritique: data.activeCritique, critique: data.critique, overLimit: data.overLimit }));
+        setDeployProject(null);
       }
 
       // --- Transfers, strictly one at a time: concurrent sends from one wallet
@@ -1119,7 +1152,7 @@ export default function Admin() {
       }
       setChainSyncResult(data);
       setChainSyncPreview(null);
-      setDashboard((d) => ({ ...d, activeCritique: { project: chainSyncPreview.activeProject, updatedAt: new Date().toISOString() } }));
+      setDashboard((d) => ({ ...d, activeCritique: { project: chainSyncPreview.activeProject, updatedAt: new Date().toISOString() }, overLimit: data.overLimit, chainSyncOn: true }));
       fetchChainSyncStatus();
     } catch (err) {
       console.error("Chain sync commit error:", err);
@@ -1354,17 +1387,52 @@ export default function Admin() {
       {dashboard.activeCritique && (
         <div style={{ margin: "1rem 0 1.5rem", padding: "1rem 1.25rem", border: "2px solid var(--status-warning)", borderRadius: "6px", background: "var(--surface-muted)", display: "flex", flexWrap: "wrap", gap: "0.5rem 1.5rem", alignItems: "center" }}>
           <div style={{ fontSize: "1.5rem", fontWeight: "bold" }}>
-            Active critique: {dashboard.activeCritique.project ? `Project ${dashboard.activeCritique.project}` : "not set"}
+            {dashboard.critique?.open ? `Critique open: Project ${dashboard.critique.project}` : "No critique open"}
           </div>
           <div style={{ flex: "1 1 20rem", fontSize: "0.9rem" }}>
-            Change this before each critique (Sync from Chain → Active critique → Preview → Confirm). Investments are credited to this project.
-            {dashboard.activeCritique.updatedAt && (
-              <span style={{ color: "var(--text-muted)" }}> Last changed {new Date(dashboard.activeCritique.updatedAt).toLocaleDateString()}.</span>
+            {dashboard.critique?.open
+              ? <>Opened {new Date(dashboard.critique.openedAt).toLocaleString()}. Each student can invest up to {dashboard.critiqueLimit.toLocaleString()} until you end it.</>
+              : <>Students can send without a limit. To open a critique, choose its project in Deploy CritCoin.</>}{" "}
+            Investments are credited to {dashboard.activeCritique.project ? `Project ${dashboard.activeCritique.project}` : "no project yet"}.
+            {dashboard.critique?.open && dashboard.critique.project !== dashboard.activeCritique.project && (
+              <div style={{ color: "var(--status-warning)", fontWeight: "bold" }}>
+                ⚠ The open critique and the project being credited don't match. Fix it in Sync from Chain.
+              </div>
+            )}
+            {dashboard.critique?.open && !dashboard.chainSyncOn && (
+              <div style={{ color: "var(--status-warning)", fontWeight: "bold" }}>
+                ⚠ Automatic sync is off, so homepage investments aren't being credited. Confirm a sync once in Sync from Chain.
+              </div>
             )}
           </div>
-          {activeTab !== "chainsync" && (
-            <button onClick={() => setActiveTab("chainsync")} style={{ padding: "0.4rem 0.9rem", cursor: "pointer" }}>Change</button>
+          {dashboard.critique?.open ? (
+            <button onClick={endCritique} disabled={critiqueEnding || deployRunning} style={{ padding: "0.4rem 0.9rem", cursor: "pointer" }}>
+              {critiqueEnding ? "Ending…" : "End critique"}
+            </button>
+          ) : activeTab !== "deploy" && (
+            <button onClick={() => setActiveTab("deploy")} style={{ padding: "0.4rem 0.9rem", cursor: "pointer" }}>Open a critique</button>
           )}
+        </div>
+      )}
+
+      {/* Transfers sent straight from MetaMask can pass the limit. They really
+          happened, so they are listed here and nothing is changed. */}
+      {dashboard.overLimit?.length > 0 && (
+        <div style={{ margin: "0 0 1.5rem", padding: "1rem 1.25rem", border: "2px solid var(--status-negative)", borderRadius: "6px", background: "var(--surface-muted)", overflowWrap: "anywhere" }}>
+          <strong>Over the {dashboard.critiqueLimit.toLocaleString()} critique limit</strong>
+          <span style={{ fontSize: "0.9rem", color: "var(--text-muted)" }}> · recorded as normal; nothing was changed</span>
+          {dashboard.overLimit.map((f) => (
+            <div key={`${f.critiqueId}:${f.wallet}`} style={{ marginTop: "0.75rem" }}>
+              <strong>{f.name}</strong> is <strong>{f.over.toLocaleString()} over</strong> in the Project {f.project} critique of{" "}
+              {new Date(f.openedAt).toLocaleDateString()} ({f.total.toLocaleString()} invested)
+              {f.transactions.map((t) => (
+                <div key={t._id} style={{ fontSize: "0.9rem" }}>
+                  {t.amount.toLocaleString()} to {t.toName}, {new Date(t.timestamp).toLocaleString()} ·{" "}
+                  {t.txHash ? <TxLink hash={t.txHash} /> : "recorded by admin"}
+                </div>
+              ))}
+            </div>
+          ))}
         </div>
       )}
 
@@ -2734,17 +2802,17 @@ export default function Admin() {
           prev?.key === key ? { key, dir: -prev.dir } : { key, dir: -1 });
         const sortArrow = (key) => balanceSort?.key === key ? (balanceSort.dir === -1 ? " ▼" : " ▲") : " ↕";
         const mismatchCount = (balanceCheck?.rows || []).filter((r) => r.drift).length;
-        // Defaults to the current active critique, so a top-up changes nothing.
-        const currentCritique = dashboard.activeCritique?.project || null;
-        const critiqueFor = deployProject ?? currentCritique;
-        const critiqueChanging = Boolean(critiqueFor) && critiqueFor !== currentCritique;
+        // While a critique is open it's the default, so a top-up changes nothing.
+        // With none open there is no default: opening one resets every limit.
+        const { current: currentCritique, project: critiqueFor, opening: critiqueOpening } = deployCritique();
+        const canDeploy = !busy && amountValid && checkedCount > 0 && critiqueFor !== null;
 
         return (
           <div style={{ padding: "2rem", maxWidth: "900px", margin: "0 auto" }}>
             <h2>🚀 Deploy CritCoin</h2>
             <p style={{ fontWeight: "bold" }}>
-              Active critique: {dashboard.activeCritique?.project ? `Project ${dashboard.activeCritique.project}` : "not set"}
-              <span style={{ fontWeight: "normal", color: "var(--text-muted)" }}> · student-to-student sends after this deploy are credited to this project</span>
+              {currentCritique ? `Critique open: Project ${currentCritique}` : "No critique open"}
+              <span style={{ fontWeight: "normal", color: "var(--text-muted)" }}> · choosing a project below and confirming opens its critique</span>
             </p>
             <p style={{ color: "var(--text-muted)", fontSize: "0.9rem" }}>
               Sends CritCoin from your MetaMask wallet to each checked student, one transfer at a time.
@@ -2768,32 +2836,39 @@ export default function Admin() {
               <button onClick={() => setAll(false)} disabled={busy} style={button(!busy)}>Select none</button>
             </div>
 
-            <label style={{ display: "inline-block", marginBottom: "0.75rem", padding: critiqueChanging ? "0.4rem 0.6rem" : 0, border: critiqueChanging ? "2px solid var(--status-warning)" : "none", borderRadius: "6px" }}>
+            <label style={{ display: "inline-block", marginBottom: "0.75rem", padding: critiqueOpening ? "0.4rem 0.6rem" : 0, border: critiqueOpening ? "2px solid var(--status-warning)" : "none", borderRadius: "6px" }}>
               Critique for{" "}
               <select
-                value={critiqueFor || ""}
+                value={critiqueFor ?? ""}
                 onChange={(e) => setDeployProject(Number(e.target.value))}
                 disabled={busy}
                 style={{ padding: "0.4rem" }}
               >
-                {!critiqueFor && <option value="">— choose —</option>}
+                {critiqueFor === null && <option value="">— choose —</option>}
+                {!currentCritique && <option value={0}>No critique (no limit)</option>}
                 {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>Project {n}</option>)}
               </select>
-              {critiqueChanging && <span style={{ marginLeft: "0.5rem", fontWeight: "bold" }}>changes from Project {currentCritique || "—"}</span>}
+              {critiqueOpening && (
+                <span style={{ marginLeft: "0.5rem", fontWeight: "bold" }}>
+                  {currentCritique ? `ends Project ${currentCritique} and resets every limit` : "opens a new critique"}
+                </span>
+              )}
             </label>
 
             <p style={{ fontWeight: "bold" }}>
               {amountValid
                 ? `Deploy ${amount.toLocaleString()} to ${checkedCount} student${checkedCount === 1 ? "" : "s"} = ${(amount * checkedCount).toLocaleString()} CritCoin total` +
-                  (critiqueChanging ? ` and set active critique to Project ${critiqueFor}.` : currentCritique ? `. Active critique stays Project ${currentCritique}.` : ".")
+                  (critiqueOpening ? ` and open the Project ${critiqueFor} critique.`
+                    : currentCritique ? `. The Project ${currentCritique} critique stays open.`
+                      : critiqueFor === null ? ". Choose which critique it's for." : ". No critique is opened.")
                 : "Enter a positive whole number amount."}
             </p>
 
             <button
               onClick={runDeploy}
-              disabled={busy || !amountValid || checkedCount === 0}
+              disabled={!canDeploy}
               style={{
-                ...button(!busy && amountValid && checkedCount > 0),
+                ...button(canDeploy),
                 backgroundColor: "var(--status-positive)",
                 color: "white",
                 fontWeight: "bold",
@@ -3058,7 +3133,7 @@ export default function Admin() {
 
             <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap", alignItems: "end", marginBottom: "1rem" }}>
               <label>
-                Active critique<br />
+                Credit investments to<br />
                 <select
                   value={chainSyncForm.project}
                   onChange={(e) => { setChainSyncForm({ ...chainSyncForm, project: Number(e.target.value) }); setChainSyncPreview(null); }}

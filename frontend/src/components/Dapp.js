@@ -114,7 +114,8 @@ export class Dapp extends React.Component {
             )}
             {this.state.balance.gt(0) && (
               <Transfer
-                transferTokens={(to, amount) => this._transferTokens(to, amount)}
+                wallet={this.state.selectedAddress}
+                transferTokens={(send) => this._transferTokens(send)}
                 tokenSymbol={this.state.tokenData?.symbol || "CRT"}
               />
             )}
@@ -220,27 +221,28 @@ export class Dapp extends React.Component {
     this.setState({ balance });
   }
 
-  async _transferTokens(to, amount) {
-    console.log("Transfer initiated with:", to, amount);
+  // `send` comes from the Transfer form. It checks the critique limit, opens
+  // MetaMask, and resolves to the hash once mined, or null if it was stopped.
+  async _transferTokens(send) {
+    let submitted;
     try {
-      if (!to || !ethers.utils.isAddress(to)) throw new Error(`Invalid recipient address: ${to}`);
-      if (!amount || isNaN(amount) || Number(amount) <= 0) throw new Error(`Invalid amount: ${amount}`);
-
       this._dismissTransactionError();
-
-      const tx = await this._token.transfer(to, amount);
-      this.setState({ txBeingSent: tx.hash });
-
-      const receipt = await tx.wait();
-      if (receipt.status === 0) throw new Error("Transaction failed");
-
-      await this._updateBalance();
+      const hash = await send((txHash) => {
+        submitted = txHash;
+        this.setState({ txBeingSent: txHash });
+      });
+      if (hash) await this._updateBalance();
     } catch (error) {
-      if (error.code === ERROR_CODE_TX_REJECTED_BY_USER) return;
+      if (error.code === ERROR_CODE_TX_REJECTED_BY_USER || error.cancelled) return;
       console.error("Transfer failed:", error);
-      this.setState({ transactionError: error });
+      this.setState({
+        transactionError: error.submittedHash
+          ? new Error("Your transfer was sent, but isn't confirmed yet. Don't send it again.")
+          : error
+      });
     } finally {
-      this.setState({ txBeingSent: undefined });
+      // A later send may be showing its own message by now.
+      this.setState((s) => (s.txBeingSent === submitted ? { txBeingSent: undefined } : null));
     }
   }
 

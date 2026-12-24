@@ -31,6 +31,7 @@ const commentRoutes = require("./routes/comments");
 const archiveRoutes = require("./routes/archive");
 const predictionRoutes = require("./routes/predictions");
 const feedRoutes = require("./routes/feed");
+const critiqueRoutes = require("./routes/critique");
 const Prediction = require("./models/Prediction");
 const Transaction = require("./models/Transaction");
 const chainSync = require("./lib/chainSync");
@@ -126,6 +127,9 @@ app.get('/api/health', (req, res) => {
     environment: process.env.NODE_ENV || 'development'
   });
 });
+
+// Also ahead of the limiter: it has its own (see routes/critique.js).
+app.use("/api/critique", critiqueRoutes);
 
 // Rate limiting - more lenient in development
 const generalLimiter = rateLimit({

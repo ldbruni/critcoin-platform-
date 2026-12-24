@@ -3,9 +3,9 @@
 import React, { useEffect, useState } from "react";
 import { ethers } from "ethers";
 import { Link } from "react-router-dom";
-import deployed from "../contracts/sepolia.json";
 import { fetchBalance } from "../utils/balance";
 import { projectImageUrl, isCloudinaryUrl } from "../utils/cloudinary";
+import { CritiqueAllowance, CritiqueSendMessage, useCritiqueSend } from "../components/CritiqueLimit";
 
 const API = {
   profiles: process.env.REACT_APP_API_URL ? `${process.env.REACT_APP_API_URL}/api/profiles` : "http://localhost:3001/api/profiles",
@@ -66,6 +66,7 @@ export default function Projects() {
   const [imagePreview, setImagePreview] = useState(null);
   const [sendAmounts, setSendAmounts] = useState({});
   const [invested24h, setInvested24h] = useState(null);
+  const critiqueLimit = useCritiqueSend(wallet);
 
   useEffect(() => {
     if (window.ethereum) connectWallet();
@@ -284,17 +285,14 @@ export default function Projects() {
     }
 
     try {
-      // All projects use real blockchain transfers
-      const provider = new ethers.providers.Web3Provider(window.ethereum);
-      const signer = provider.getSigner();
-      const contract = new ethers.Contract(deployed.address, deployed.abi, signer);
-
-      // Execute blockchain transfer
-      const tx = await contract.transfer(recipientWallet, Number(amount));
-      alert("Transaction submitted! Waiting for confirmation...");
-
-      // Wait for transaction to be mined
-      await tx.wait();
+      // A real blockchain transfer. Checks the critique limit before MetaMask
+      // opens, and resolves once the transaction is mined.
+      const txHash = await critiqueLimit.send(projectId, {
+        to: recipientWallet,
+        amount,
+        onSubmitted: () => alert("Transaction submitted! Waiting for confirmation...")
+      });
+      if (!txHash) return; // stopped; the form says why
 
       // Record transaction in backend
       const res = await fetch(`${API.projects}/send-coin`, {
@@ -305,12 +303,12 @@ export default function Projects() {
           toWallet: recipientWallet,
           amount: Number(amount),
           projectId,
-          txHash: tx.hash
+          txHash
         })
       });
 
       if (res.ok) {
-        alert(`Successfully sent ${amount} CritCoin!\nTransaction: ${tx.hash}`);
+        alert(`Successfully sent ${amount} CritCoin!\nTransaction: ${txHash}`);
 
         // Re-read the ledger balance now that the tip is recorded.
         setBalance(await fetchBalance(wallet));
@@ -331,8 +329,10 @@ export default function Projects() {
       }
     } catch (err) {
       console.error("Send coin error:", err);
-      if (err.code === 4001) {
+      if (err.code === 4001 || err.cancelled) {
         alert("Transaction cancelled by user");
+      } else if (err.submittedHash) {
+        alert("Your transfer was sent, but isn't confirmed yet. Don't send it again. It will appear in the Explorer once it goes through.");
       } else if (err.message?.includes("Not enough tokens")) {
         // The displayed balance is the ledger's, but the tip is a real on-chain
         // transfer. If the wallet holds fewer tokens on Sepolia than the ledger
@@ -493,7 +493,8 @@ export default function Projects() {
           {/* All Submissions for Current Project */}
           <div>
             <h3>All Submissions - Project {activeProject}</h3>
-            {invested24h && (
+            {/* During a critique each send form shows the critique limit instead. */}
+            {invested24h && critiqueLimit.status && !critiqueLimit.status.open && (
               <div style={{ marginBottom: "1rem" }}>
                 <p style={{ margin: 0 }}>
                   <span className="ledger-num">{invested24h.invested.toLocaleString()}</span> invested in the last 24 hours
@@ -568,6 +569,7 @@ export default function Projects() {
                   
                   {wallet && project.authorWallet.toLowerCase() !== wallet.toLowerCase() && (
                     <div style={{ marginTop: "1rem" }}>
+                      <CritiqueAllowance limit={critiqueLimit} />
                       <input
                         className="artistic-input"
                         type="number"
@@ -581,10 +583,17 @@ export default function Projects() {
                       <button
                         className="artistic-btn btn-coin"
                         onClick={() => handleSendCoin(project._id, project.authorWallet)}
+                        disabled={Boolean(critiqueLimit.sending)}
                         style={{ padding: "0.5rem 1rem" }}
                       >
-                        Send CritCoin
+                        {critiqueLimit.isSending(project._id) ? "Sending…" : "Send CritCoin"}
                       </button>
+                      <CritiqueSendMessage
+                        limit={critiqueLimit}
+                        formId={project._id}
+                        recipient={project.authorName}
+                        onRetry={() => handleSendCoin(project._id, project.authorWallet)}
+                      />
                     </div>
                   )}
                 </div>

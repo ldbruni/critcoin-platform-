@@ -16,6 +16,7 @@ const { designOf } = require("../models/SemesterArchive");
 const { toPublicPost } = require("../lib/feed");
 const { createArchive, liveCounts, sourceFingerprint } = require("../lib/archiveSnapshot");
 const { verifyData } = require("../lib/archiveVerify");
+const critique = require("../lib/critique");
 const { ethers } = require('ethers');
 
 // Admin authentication middleware with signature verification
@@ -357,6 +358,8 @@ router.post("/clear-current", authenticateAdmin, async (req, res) => {
     // cleared. The next manual Sync from Chain sets a new one, which
     // lib/chainSync.js refuses to put before the newest archive.
     await SystemSettings.deleteOne({ key: SYNC_SINCE_KEY });
+    // Ends an open critique and drops the semester's limit bookkeeping.
+    await critique.clearAll();
 
     const predictionResult = await Prediction.deleteMany({});
     // Feed images stay on Cloudinary; the archive points at them.

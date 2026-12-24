@@ -23,6 +23,7 @@ const chainSync = require("../lib/chainSync");
 const recategorize = require("../lib/recategorize");
 const moveInvestment = require("../lib/moveInvestment");
 const duplicates = require("../lib/duplicates");
+const critique = require("../lib/critique");
 const { TOGGLEABLE_PAGES, getPageVisibility, setPageVisible } = require("../lib/pageVisibility");
 
 // Admin authentication middleware with signature verification
@@ -229,6 +230,11 @@ router.get("/dashboard/:adminWallet", adminRateLimit, [
       activeCritique: activeCritique
         ? { project: activeCritique.value, updatedAt: activeCritique.updatedAt }
         : { project: null, updatedAt: null },
+      // Whether a critique is open, and any student over its limit.
+      ...await critique.adminSummary(),
+      // Without a saved start time the auto-sync is paused, so sends made outside
+      // the site aren't imported and can't count toward the limit.
+      chainSyncOn: Boolean((await chainSync.getSyncSettings()).since),
       profiles: { 
         total: totalProfiles, 
         totalExcludingAdmin: totalProfilesExcludingAdmin,
@@ -789,26 +795,40 @@ router.post("/chain-sync/commit", authenticateAdmin, async (req, res) => {
     }
     const result = await chainSync.commitSync(params);
     await chainSync.saveSyncSettings(params, req.body.adminWallet);
-    res.json(result);
+    res.json({ ...result, overLimit: await critique.overLimit() });
   } catch (err) {
     console.error("Chain sync commit error:", err);
     res.status(502).json({ error: `Chain sync failed: ${err.message}` });
   }
 });
 
-// Set the active critique project without syncing. The deploy screen calls this
-// after the admin confirms and before the first transfer.
-router.post("/chain-sync/active-project", authenticateAdmin, async (req, res) => {
-  const activeProject = parseInt(req.body.project, 10);
-  if (!(activeProject >= 1 && activeProject <= 5)) {
-    return res.status(400).json({ error: "Active critique project must be 1-5" });
+// Open a critique (lib/critique.js): sets the active critique project and starts
+// everyone's 10,000 limit. The deploy screen calls this after the admin confirms
+// and before the first transfer. Already open for that project: nothing changes.
+router.post("/critique/open", authenticateAdmin, async (req, res) => {
+  const project = parseInt(req.body.project, 10);
+  if (!(project >= 1 && project <= 5)) {
+    return res.status(400).json({ error: "Critique project must be 1-5" });
   }
   try {
-    const saved = await chainSync.setActiveProject(activeProject, req.body.adminWallet);
-    res.json({ project: saved.value, updatedAt: saved.updatedAt });
+    const saved = await chainSync.setActiveProject(project, req.body.adminWallet);
+    const { opened } = await critique.open(project, req.body.adminWallet);
+    res.json({ opened, activeCritique: { project: saved.value, updatedAt: saved.updatedAt }, ...await critique.adminSummary() });
   } catch (err) {
-    console.error("Set active critique error:", err);
-    res.status(500).json({ error: "Failed to set the active critique project" });
+    console.error("Open critique error:", err);
+    res.status(500).json({ error: "Failed to open the critique" });
+  }
+});
+
+// End the open critique: sending has no limit again. The active critique project
+// stays, because the sync still needs it to credit investments.
+router.post("/critique/end", authenticateAdmin, async (req, res) => {
+  try {
+    const ended = await critique.end(req.body.adminWallet);
+    res.json({ ended: ended ? ended.projectNumber : null, ...await critique.adminSummary() });
+  } catch (err) {
+    console.error("End critique error:", err);
+    res.status(500).json({ error: "Failed to end the critique" });
   }
 });
 
@@ -820,7 +840,8 @@ router.post("/chain-sync/run", authenticateAdmin, async (req, res) => {
     if (!settings.activeProject || !settings.since) {
       return res.status(409).json({ error: "Sync from Chain has never been confirmed - run it once from its tab first" });
     }
-    res.json(await chainSync.commitSync(settings));
+    const result = await chainSync.commitSync(settings);
+    res.json({ ...result, overLimit: await critique.overLimit() });
   } catch (err) {
     console.error("Chain sync run error:", err);
     res.status(502).json({ error: `Chain sync failed: ${err.message}` });
