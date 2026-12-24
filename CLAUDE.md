@@ -65,15 +65,15 @@ See [ARCHITECTURE.md](ARCHITECTURE.md), "Whitelist admission".
 
 The frontend has two themes, applied by wrapper class through
 `frontend/src/theme/ThemeScope.js`. **v2** ("Dark Sleek Ledger") is the live
-design on every route. **v1** is the original design, preserved as a git
+design on every route, and the design Fall 2026 ran on. **v1** is the original design, preserved as a git
 artifact and reachable in-app via the **Classic Mode** toggle on past-semester
-archive pages (`?view=classic`). How the layer works — the `:where()` scoping,
+archive pages (`?view=classic`; v1 archives open in it by default). How the layer works — the `:where()` scoping,
 the token contract, the fidelity harness — is in
 [frontend/src/styles/TOKENS.md](frontend/src/styles/TOKENS.md); the v2 spec is
 in [DESIGN-V2.md](DESIGN-V2.md); the v1 record is in
 [design-archive/v1/](design-archive/v1/).
 
-Two rules protect the archival guarantee:
+These rules protect the archival guarantee:
 
 - **`frontend/src/styles/theme-v1.css` is frozen.** It reproduces the design at
   tag `design-v1` and is a historical record, not living code. Never
@@ -82,12 +82,24 @@ Two rules protect the archival guarantee:
   undefined ghost variables). Changing it silently breaks Classic Mode fidelity.
   The ghost variables (`--accent-gold`, `--neon-cyan`, …) must stay **undefined**
   in every theme; see TOKENS.md.
-- **The `design-v1-archive` branch is never touched.** It is the reference copy
+- **The `design-v1-archive` and `design-v2-archive` branches are never touched.** It is the reference copy
   of the original design (tag `design-v1`, commit `1f08461`). Never rebase,
   update, or commit to it. Fidelity checks run the working tree's Classic Mode
   against this branch.
 
-When editing Archive.js, remember it renders in **both** themes: tokenized
+### Frozen designs
+
+**Frozen designs aren't edited, because they are the historical record.** A
+past semester's archive must keep the look it had. Frozen: `theme-v1.css`, the
+`design-v1-archive` and `design-v2-archive` branches (tags `design-v1`,
+`design-v2`), and every bundle under `frontend/src/archive/designs/` (v2's
+stylesheets, components and viewer). Never fix, restyle or refactor them, and
+never import a live file into one; verify-archive check 5 fails if you do. A
+redesign of the live site changes only live files. When it ships, freeze the
+outgoing design as a new bundle (copy, tag, archive branch) and map its
+version in `frontend/src/archive/ArchiveEntry.js`.
+
+The archived pages in `designs/v2/` render in **both** themes: tokenized
 literals use `var(--token, original-literal)` fallbacks, and the fallback target
 must be a token `theme-v1.css` does **not** define, or the v1/Classic scope
 stops matching.

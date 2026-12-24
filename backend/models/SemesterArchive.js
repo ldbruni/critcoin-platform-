@@ -13,6 +13,7 @@ const archivedProfileSchema = new mongoose.Schema({
 
 // Schema for archived project data
 const archivedProjectSchema = new mongoose.Schema({
+  projectId: String, // the live project's _id; archived transactions[].relatedId points here
   authorWallet: String,
   authorName: String,
   projectNumber: Number,
@@ -64,6 +65,12 @@ const archivedTransactionSchema = new mongoose.Schema({
   bountyId: String, // bountyPayout: matches bounties[].bountyId
   bountyTitle: String,
   description: String,
+  // project_tip: the project it credited (projects[].projectId), plus its
+  // number and title resolved at snapshot time. Absent in older archives.
+  relatedId: String,
+  projectNumber: Number,
+  projectTitle: String,
+  blockNumber: Number,
   timestamp: Date,
   // A project_tip the admin recorded off-chain by recategorizing manual
   // adjustment(s). Absent on everything else and in older archives.
@@ -119,7 +126,18 @@ const archivedBountySchema = new mongoose.Schema({
   status: String,
   completedBy: String,
   completedByName: String,
+  completedAt: Date,
   createdAt: Date
+}, { _id: false });
+
+// Each student's balance at snapshot time, from the ledger (lib/balances.js),
+// duplicates excluded. Absent in older archives.
+const archivedBalanceSchema = new mongoose.Schema({
+  wallet: String,
+  name: String,
+  balance: Number,
+  received: Number,
+  sent: Number
 }, { _id: false });
 
 // Schema for archived prediction data
@@ -174,6 +192,12 @@ const semesterArchiveSchema = new mongoose.Schema({
   },
   archivedBy: String, // admin wallet
 
+  // The design the semester ran on, and so the look the archive opens in:
+  // "v1" (Classic) or "v2". Archives created before this field existed ran on
+  // v1 (see migrations/tag-archive-designs.js) and read as v1 when absent.
+  // No schema default: Mongoose would apply it to old documents on read.
+  designVersion: { type: String, enum: ["v1", "v2"] },
+
   // Statistics snapshot
   stats: {
     totalProfiles: Number,
@@ -195,11 +219,42 @@ const semesterArchiveSchema = new mongoose.Schema({
   bounties: [archivedBountySchema],
   leaderboard: [leaderboardEntrySchema],
   predictions: [archivedPredictionSchema],
-  feedPosts: [archivedFeedPostSchema]
+  feedPosts: [archivedFeedPostSchema],
+  balances: { type: [archivedBalanceSchema], default: undefined },
+
+  // Live page settings at snapshot time (public): page visibility, the
+  // per-project prediction switches, the Feed's run settings and the active
+  // critique project.
+  pageSettings: { type: mongoose.Schema.Types.Mixed, default: undefined },
+
+  // The live Explorer's stats panel at snapshot time (GET /api/explorer/stats);
+  // last24h is the 24 hours before archivedAt.
+  explorerStats: { type: mongoose.Schema.Types.Mixed, default: undefined },
+
+  // Live document counts per collection at snapshot time, and a fingerprint of
+  // the captured data (lib/archiveSnapshot.js). clear-current refuses to run
+  // unless the live data still has this fingerprint and the archive verified.
+  sourceCounts: { type: mongoose.Schema.Types.Mixed, default: undefined },
+  sourceFingerprint: String,
+
+  // Result of the last verify-archive run (lib/archiveVerify.js).
+  verification: { type: mongoose.Schema.Types.Mixed, default: undefined },
+
+  // ADMIN ONLY - never sent by a public route. Suspected double sends and
+  // their review, ledger-vs-chain mismatches, skipped chain transfers and the
+  // chain sync record. (Birthdays and Feed authorship are also admin-only;
+  // they live in profiles[] and feedPosts[] and are stripped by the public
+  // routes.)
+  adminRecord: { type: mongoose.Schema.Types.Mixed, default: undefined }
 });
+
+// Fields no public archive route may send. Every public read selects with this.
+semesterArchiveSchema.statics.PUBLIC_EXCLUDE = "-feedPosts -adminRecord -balances -verification -sourceCounts -sourceFingerprint -profiles.birthday";
 
 // Index for efficient queries
 semesterArchiveSchema.index({ archivedAt: -1 });
 semesterArchiveSchema.index({ name: 1 });
 
 module.exports = mongoose.model("SemesterArchive", semesterArchiveSchema);
+// Archives that predate designVersion ran on v1.
+module.exports.designOf = (archive) => archive?.designVersion || "v1";

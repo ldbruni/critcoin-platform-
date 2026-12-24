@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { fetchBalance } from "../utils/balance";
+import { decodeText } from "../utils/decodeText";
 // import { UpvoteEmoji, DownvoteEmoji } from "../components/Emoji";
 
 export default function ForumPage() {
@@ -456,7 +457,7 @@ export default function ForumPage() {
             fontFamily: 'var(--font-mono)',
             lineHeight: '1.6'
           }}>
-            {p.content}
+            {decodeText(p.content)}
           </div>
           <div style={{ 
             display: "flex", 

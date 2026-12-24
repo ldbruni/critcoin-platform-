@@ -8,7 +8,6 @@ import Projects from "./pages/Projects";
 import Explorer from "./pages/Explorer";
 import Admin from "./pages/Admin";
 import Leaderboard from "./pages/Leaderboard";
-import Archive from "./pages/Archive";
 import Prediction from "./pages/Prediction";
 import Feed from "./pages/Feed";
 import ThemeScope from "./theme/ThemeScope";
@@ -55,7 +54,9 @@ function Navigation({ isAdmin, visibility }) {
         {showLink('prediction') && (
           <Link to="/prediction" className={`nav-link ${isActive('/prediction') ? 'active' : ''}`}>Prediction</Link>
         )}
-        <Link to="/archive" className={`nav-link ${isActive('/archive') ? 'active' : ''}`}>Archive</Link>
+        {/* A full page load: the archive is a separate document with its own
+            frozen styles (see index.js). */}
+        <a href="/archive" className="nav-link">Archive</a>
         {isAdmin && (
           <Link to="/admin" className={`nav-link ${isActive('/admin') ? 'active' : ''}`} style={{
             background: 'var(--admin-link-bg, linear-gradient(135deg, #ff6600, #ff0080))',
@@ -110,6 +111,16 @@ function PageGate({ page, visibility, isAdmin, children }) {
   );
 }
 
+// The archive is a separate document (index.js). If anything inside the live app
+// navigates to /archive client-side, load it properly.
+function ReloadIntoArchive() {
+  const location = useLocation();
+  useEffect(() => {
+    window.location.assign(location.pathname + location.search);
+  }, [location]);
+  return null;
+}
+
 // Everything inside the Router. Visibility is re-read on every navigation, so
 // an admin's toggle reaches students on their next click, with no redeploy.
 function AppShell({ isAdmin }) {
@@ -126,10 +137,9 @@ function AppShell({ isAdmin }) {
   }, [location.pathname]);
 
   // Every live route renders under a v2 page-level scope. The chrome gets its
-  // own sibling v2 scope. Archive is deliberately absent here: it owns its
-  // scope so its Classic Mode toggle can switch that page (and only that page)
-  // to v1 while the chrome stays v2. It also ignores page visibility: archived
-  // semesters show their Prediction and Feed content regardless.
+  // own sibling v2 scope. The archive is not a route of this app: /archive is
+  // served by the frozen archive bundle (src/archive), loaded on a full page
+  // load by index.js.
   const pageV2 = (element) => (
     <ThemeScope theme="v2" pageLevel>
       {element}
@@ -154,8 +164,8 @@ function AppShell({ isAdmin }) {
         <Route path="/admin" element={pageV2(<Admin />)} />
         <Route path="/forum" element={pageV2(<FormPage />)} />
         <Route path="/feed" element={gated("feed", <Feed />)} />
-        <Route path="/archive" element={<Archive />} />
-        <Route path="/archive/:archiveId" element={<Archive />} />
+        {/* Reached only by an in-app navigation; reload into the archive bundle. */}
+        <Route path="/archive/*" element={<ReloadIntoArchive />} />
         <Route path="/prediction" element={gated("prediction", <Prediction />)} />
       </Routes>
     </>

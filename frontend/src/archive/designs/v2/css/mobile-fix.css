@@ -1,0 +1,178 @@
+/* Mobile CSS fixes */
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  overflow-x: hidden;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+/* Prevent horizontal scroll */
+body {
+  max-width: 100vw;
+}
+
+/* Fix container widths */
+.container, .container-fluid {
+  max-width: 100%;
+  overflow-x: hidden;
+  padding-left: 15px;
+  padding-right: 15px;
+}
+
+/* Fix any div with padding style - common pattern in the app */
+div[style*="padding"] {
+  padding-left: 1rem !important;
+  padding-right: 1rem !important;
+}
+
+@media (max-width: 480px) {
+  div[style*="padding"] {
+    padding-left: 0.5rem !important;
+    padding-right: 0.5rem !important;
+  }
+}
+
+/* Fix tables and wide content */
+table {
+  width: 100%;
+  table-layout: fixed;
+}
+
+/* Fix input fields on mobile */
+input, textarea, select {
+  max-width: 100%;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* Fix buttons */
+button {
+  max-width: 100%;
+  word-wrap: break-word;
+}
+
+/* Fix explorer table for mobile */
+@media (max-width: 768px) {
+  .explorer-table {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  
+  /* Stack form elements vertically on mobile */
+  .form-row {
+    flex-direction: column;
+  }
+  
+  .form-row > * {
+    margin-bottom: 10px;
+  }
+  
+  /* Make text smaller on mobile if needed */
+  .responsive-text {
+    font-size: 14px;
+  }
+}
+
+/* Fix any grid layouts */
+[style*="display: grid"] {
+  overflow-x: auto;
+}
+
+/* Fix long addresses/text */
+.address-text {
+  word-break: break-all;
+  overflow-wrap: break-word;
+}
+
+/* Fix page titles getting cut off on mobile */
+h1 {
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+  max-width: 100%;
+  line-height: 1.2;
+}
+
+@media (max-width: 768px) {
+  h1 {
+    font-size: 1.5rem;
+    margin: 0.5rem 0;
+    padding: 0 10px;
+  }
+}
+
+@media (max-width: 480px) {
+  h1 {
+    font-size: 1.3rem;
+    line-height: 1.3;
+  }
+}
+
+/* Mobile navigation fixes */
+@media (max-width: 768px) {
+  /* Target navigation paragraph elements */
+  h1 + p {
+    overflow-x: auto;
+    white-space: nowrap;
+    -webkit-overflow-scrolling: touch;
+    padding: 8px 5px;
+    margin: 8px 0;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+  
+  /* Style all navigation links in paragraphs for mobile */
+  h1 + p a {
+    padding: 6px 8px;
+    margin: 1px;
+    display: inline-block;
+    text-decoration: none;
+    border: 1px solid #dee2e6;
+    border-radius: 4px;
+    background-color: #f8f9fa;
+    color: #007bff !important;
+    font-size: 12px;
+    white-space: nowrap;
+    min-width: auto;
+    flex-shrink: 0;
+  }
+  
+  h1 + p a:hover {
+    background-color: #e2e6ea;
+    text-decoration: none;
+  }
+  
+  /* General paragraph with links styling */
+  p {
+    line-height: 1.6;
+  }
+  
+  /* Hide the " | " separators on mobile and use flexbox gap instead */
+  h1 + p {
+    font-size: 0; /* Hide text separators */
+  }
+  
+  h1 + p a {
+    font-size: 12px; /* Restore font size for links */
+  }
+}
+
+/* Stack navigation vertically on very small screens */
+@media (max-width: 480px) {
+  h1 + p {
+    white-space: normal;
+    overflow-x: visible;
+  }
+  
+  h1 + p a {
+    display: block;
+    margin: 4px 0;
+    text-align: center;
+    width: calc(100% - 8px);
+    box-sizing: border-box;
+  }
+}

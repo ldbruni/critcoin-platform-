@@ -136,6 +136,12 @@ export default function Admin() {
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [editingArchive, setEditingArchive] = useState(null);
   const [archivePreview, setArchivePreview] = useState(null);
+  // The admin's statement that the suspected double sends (Duplicates tab)
+  // were reviewed and left unchanged; stored in the archive's admin record.
+  const [duplicatesReviewed, setDuplicatesReviewed] = useState(false);
+  const [duplicatesNote, setDuplicatesNote] = useState("");
+  // Whether clear-current would run now (a verified archive of the current data exists).
+  const [clearStatus, setClearStatus] = useState(null);
 
   useEffect(() => {
     if (window.ethereum) connectWallet();
@@ -152,7 +158,7 @@ export default function Admin() {
       if (activeTab === "whitelist") fetchWhitelist();
       if (activeTab === "predictions") fetchSettings();
       if (activeTab === "pages") fetchPageVisibilityAdmin();
-      if (activeTab === "semester") fetchSemesterArchives();
+      if (activeTab === "semester") { fetchSemesterArchives(); fetchClearStatus(); }
       if (activeTab === "deploy") {
         fetchDeployRoster().then((students) => students && fetchGasBalances(students));
         fetchBalanceCheck();
@@ -1162,6 +1168,16 @@ export default function Admin() {
     }
   };
 
+  const fetchClearStatus = async () => {
+    try {
+      const res = await fetchWithSignature(`${API.archive}/admin/${wallet}/clear-status`, 'admin_get_archive_clear_status');
+      setClearStatus(res.ok ? await res.json() : { ok: false, reason: "Could not check archive status" });
+    } catch (err) {
+      console.error("Clear status fetch error:", err);
+      setClearStatus({ ok: false, reason: "Could not check archive status" });
+    }
+  };
+
   const fetchArchivePreview = async () => {
     try {
       const res = await fetch(`${API.archive}/preview`);
@@ -1193,7 +1209,9 @@ export default function Admin() {
     try {
       const res = await postWithSignature(`${API.archive}/create`, 'admin_post_archive_create', {
         name: archiveForm.name,
-        description: archiveForm.description
+        description: archiveForm.description,
+        duplicatesReviewed,
+        duplicatesNote
       });
 
       if (res.ok) {
@@ -1229,9 +1247,10 @@ export default function Admin() {
 
       if (res.ok) {
         const result = await res.json();
-        alert(`Site data cleared successfully!\n\nDeleted:\n- ${result.deleted.profiles} profiles\n- ${result.deleted.projects} projects\n- ${result.deleted.posts} posts\n- ${result.deleted.comments} comments\n- ${result.deleted.transactions} transactions\n- ${result.deleted.bounties} bounties`);
+        alert(`Site data cleared successfully (archive "${result.archive}" verified).\n\nDeleted:\n- ${result.deleted.profiles} profiles\n- ${result.deleted.projects} projects\n- ${result.deleted.posts} posts\n- ${result.deleted.comments} comments\n- ${result.deleted.transactions} transactions\n- ${result.deleted.predictions} predictions\n- ${result.deleted.feedPosts} feed posts`);
         setShowClearConfirm(false);
         fetchDashboard();
+        fetchClearStatus();
       } else {
         const error = await res.json().catch(async () => ({ error: await res.text() }));
         alert("Clear failed: " + (error.error || error));
@@ -2405,7 +2424,27 @@ export default function Admin() {
                     <li>{archivePreview?.comments || 0} comments</li>
                     <li>{archivePreview?.transactions || 0} transactions</li>
                     <li>{archivePreview?.bounties || 0} bounties</li>
+                    <li>{archivePreview?.predictions || 0} predictions</li>
+                    <li>{archivePreview?.feedPosts || 0} feed posts</li>
                   </ul>
+                  <label style={{ display: "block", margin: "0.5rem 0" }}>
+                    <input
+                      type="checkbox"
+                      checked={duplicatesReviewed}
+                      onChange={(e) => setDuplicatesReviewed(e.target.checked)}
+                      style={{ marginRight: "0.5rem" }}
+                    />
+                    I reviewed the suspected double sends (Duplicates tab) and left the unmarked ones unchanged
+                  </label>
+                  {duplicatesReviewed && (
+                    <input
+                      type="text"
+                      placeholder="Note for the archive record (optional)"
+                      value={duplicatesNote}
+                      onChange={(e) => setDuplicatesNote(e.target.value)}
+                      style={{ width: "100%", maxWidth: "500px", padding: "0.4rem", marginBottom: "0.75rem" }}
+                    />
+                  )}
                   <button
                     type="submit"
                     disabled={archiveLoading}
@@ -2472,12 +2511,20 @@ export default function Admin() {
             <h3 style={{ marginTop: 0, color: "var(--status-negative)" }}>🗑️ Clear Current Site Data</h3>
             <p style={{ color: "var(--status-negative)" }}>
               After archiving, you can clear the current site data to start fresh for a new semester.
-              <br /><strong>Warning:</strong> This will permanently delete all current profiles (except admin), projects, posts, comments, transactions, and bounties.
+              <br /><strong>Warning:</strong> This will permanently delete all current profiles (except admin), projects, posts, comments, transactions, predictions and feed posts. Bounties and the whitelist are kept. It only runs once verify-archive has passed on an archive of exactly the current data.
             </p>
 
+            {clearStatus && (
+              <p style={{ fontWeight: 600, color: clearStatus.ok ? "var(--status-positive)" : "var(--status-negative)" }}>
+                {clearStatus.ok
+                  ? `Verified archive of the current data: "${clearStatus.archive?.name}". Clearing is allowed.`
+                  : `Clearing is blocked: ${clearStatus.reason}`}
+              </p>
+            )}
             {!showClearConfirm ? (
               <button
                 onClick={handleClearSiteData}
+                disabled={!clearStatus?.ok}
                 style={{
                   padding: "0.75rem 1.5rem",
                   backgroundColor: "var(--status-negative)",

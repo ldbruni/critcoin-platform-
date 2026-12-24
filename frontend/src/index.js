@@ -1,32 +1,25 @@
-import React from "react";
+import React, { Suspense, lazy } from "react";
 import ReactDOM from "react-dom/client";
-import { Dapp } from "./components/Dapp";
-import App from "./App";
- // ✅ Now importing the routing hub
-import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
-//import Home from "./pages/Home";         // ← or whatever your main page is
-//import Bounties from "./pages/Bounties"; // ← your new bounties page
 
-// We import bootstrap here, but you can remove if you want
-import "bootstrap/dist/css/bootstrap.css";
-
-// Mobile CSS fixes
-import "./mobile-fix.css";
-
-// This is the entry point of your application, but it just renders the Dapp
-// react component. All of the logic is contained in it.
+// Two separate applications share this document's URL space:
+//
+//   /archive...  the semester archive, rendered by a frozen design bundle
+//                (archive/), which loads none of the live site's styles or
+//                components, so a redesign can't change how an archive looks.
+//   everything else  the live site (LiveEntry -> App).
+//
+// Each is a lazily loaded chunk with its own CSS, so a page load only ever
+// injects one of them. Moving between the two is always a full page load
+// (plain <a href> links), which keeps their styles from mixing.
+const isArchive = /^\/archive(\/|$)/.test(window.location.pathname);
+const Root = lazy(() => (isArchive ? import("./archive/ArchiveEntry") : import("./LiveEntry")));
 
 const root = ReactDOM.createRoot(document.getElementById("root"));
 
 root.render(
   <React.StrictMode>
-    <App />
+    <Suspense fallback={null}>
+      <Root />
+    </Suspense>
   </React.StrictMode>
-
-/*
-root.render(
-  <React.StrictMode>
-    <Dapp />
-  </React.StrictMode>
-  */
 );

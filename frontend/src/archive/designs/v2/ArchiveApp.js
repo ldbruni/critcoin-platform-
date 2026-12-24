@@ -1,29 +1,68 @@
-// src/pages/Archive.js
-// Semester Archive Viewer - matches live site styling
+// Semester Archive Viewer - design v2 (frozen; see ../../README.md).
+//
+// Moved here from src/pages/Archive.js when design v2 was frozen. It renders
+// in both themes: v2, and v1 for Classic Mode. Every import is local to this
+// folder (or the frozen styles/theme-v1.css), so nothing the live site changes
+// can reach it.
 import React, { useCallback, useEffect, useState } from "react";
-import { useParams, useSearchParams, Link } from "react-router-dom";
-import ThemeScope from "../theme/ThemeScope";
-import FeedGrid, { FeedPostViewer } from "../components/FeedGrid";
-import { projectImageUrl } from "../utils/cloudinary";
+import { useParams, useSearchParams, useNavigate, Link } from "react-router-dom";
+import ThemeScope from "./ThemeScope";
+import FeedGrid, { FeedPostViewer } from "./FeedGrid";
+import { projectImageUrl } from "./cloudinary";
+import { decodeText } from "./decodeText";
+import Bounties from "./sections/Bounties";
+import Predictions from "./sections/Predictions";
+import ExplorerSection from "./sections/Explorer";
+
+// Archived pages, in nav order. Each is reachable at /archive/:id/:section.
+export const SECTIONS = ["overview", "profiles", "projects", "leaderboard", "forum", "feed", "explorer", "bounties", "prediction"];
 
 const API_URL = process.env.REACT_APP_API_URL
   ? `${process.env.REACT_APP_API_URL}/api/archive`
   : "http://localhost:3001/api/archive";
 
+// Shown when a request fails, so a failure never reads as "nothing archived".
+function LoadError({ title, onRetry }) {
+  return (
+    <div className="artistic-card" role="alert" style={{
+      textAlign: "center",
+      padding: "3rem",
+      border: "2px solid var(--status-negative, #dc3545)"
+    }}>
+      <h3 className="copper-text">{title}</h3>
+      <p className="sage-text" style={{ fontFamily: 'Crimson Text, serif' }}>
+        The server could not be reached or returned an error. The archived data is not affected.
+      </p>
+      <button type="button" className="artistic-btn" onClick={onRetry}>Try again</button>
+    </div>
+  );
+}
+
 export default function Archive() {
-  const { archiveId } = useParams();
-  // Classic Mode lives in the URL (?view=classic) rather than in localStorage,
-  // so it survives a refresh and can be linked to, and so leaving the archive
-  // always returns to the current design.
+  const { archiveId, section } = useParams();
+  const navigate = useNavigate();
+  const [archives, setArchives] = useState([]);
+  const [selectedArchive, setSelectedArchive] = useState(null);
+
+  // Each archive opens in the design its semester ran on (designVersion: v1
+  // archives open in Classic Mode). The toggle overrides that in the URL -
+  // ?view=classic or ?view=current - so it survives a refresh and can be
+  // linked to. The archive list opens in the current design.
   const [searchParams, setSearchParams] = useSearchParams();
-  const classic = searchParams.get("view") === "classic";
+  const view = searchParams.get("view");
+  const listed = archives.find((a) => a._id === archiveId);
+  const designVersion = (selectedArchive?._id === archiveId && selectedArchive?.designVersion) || listed?.designVersion || "v2";
+  const defaultClassic = Boolean(archiveId) && designVersion === "v1";
+  const classic = view === "classic" || (view !== "current" && defaultClassic);
   const theme = classic ? "v1" : "v2";
 
   const toggleClassic = () => {
     setSearchParams(
       (params) => {
-        if (classic) params.delete("view");
-        else params.set("view", "classic");
+        const next = !classic;
+        // Store only a departure from this archive's own design.
+        if (next === defaultClassic) params.delete("view");
+        else params.set("view", next ? "classic" : "current");
         return params;
       },
       { replace: true }
@@ -50,10 +89,12 @@ export default function Archive() {
     </button>
   );
 
-  const [archives, setArchives] = useState([]);
-  const [selectedArchive, setSelectedArchive] = useState(null);
-  const [activeSection, setActiveSection] = useState("overview");
+  const activeSection = SECTIONS.includes(section) ? section : "overview";
+  const setActiveSection = (tab) => navigate(withView(`/archive/${archiveId}/${tab}`));
   const [loading, setLoading] = useState(true);
+  const [listError, setListError] = useState(false);
+  const [detailError, setDetailError] = useState(false);
+  const [feedError, setFeedError] = useState(false);
   const [activeProject, setActiveProject] = useState(1);
   const [showComments, setShowComments] = useState({});
   // Archived feed posts come from their own route, which (like the live feed)
@@ -68,23 +109,24 @@ export default function Archive() {
 
   useEffect(() => {
     setFeedPosts(null);
+    setFeedError(false);
     if (archiveId) {
       fetchArchiveDetails(archiveId);
     } else {
       setSelectedArchive(null);
-      setActiveSection("overview");
     }
   }, [archiveId]);
 
   const fetchArchives = async () => {
+    setLoading(true);
+    setListError(false);
     try {
       const res = await fetch(API_URL);
-      if (res.ok) {
-        const data = await res.json();
-        setArchives(data);
-      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      setArchives(await res.json());
     } catch (err) {
       console.error("Failed to fetch archives:", err);
+      setListError(true);
     } finally {
       setLoading(false);
     }
@@ -92,29 +134,33 @@ export default function Archive() {
 
   const fetchArchiveDetails = async (id) => {
     setLoading(true);
+    setDetailError(false);
     try {
       const res = await fetch(`${API_URL}/${id}`);
-      if (res.ok) {
-        const data = await res.json();
-        setSelectedArchive(data);
-      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      setSelectedArchive(await res.json());
     } catch (err) {
       console.error("Failed to fetch archive details:", err);
+      setSelectedArchive(null);
+      setDetailError(true);
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    if (activeSection !== "feed" || !archiveId || feedPosts) return;
+    if (activeSection !== "feed" || !archiveId || feedPosts || feedError) return;
     fetch(`${API_URL}/${archiveId}/feed`)
-      .then((res) => (res.ok ? res.json() : { posts: [] }))
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
       .then((data) => setFeedPosts(data.posts))
       .catch((err) => {
         console.error("Failed to fetch archived feed:", err);
-        setFeedPosts([]);
+        setFeedError(true);
       });
-  }, [activeSection, archiveId, feedPosts]);
+  }, [activeSection, archiveId, feedPosts, feedError]);
 
   const formatDate = (dateString) => {
     return new Date(dateString).toLocaleDateString("en-US", {
@@ -188,6 +234,8 @@ export default function Archive() {
 
         {loading ? (
           <p style={{ textAlign: "center" }}>Loading archives...</p>
+        ) : listError ? (
+          <LoadError title="Couldn't load the archives" onRetry={fetchArchives} />
         ) : archives.length === 0 ? (
           <div className="artistic-card" style={{
             textAlign: "center",
@@ -300,8 +348,8 @@ export default function Archive() {
 
       {/* Navigation Tabs */}
       <div style={{ marginBottom: "2rem", borderBottom: "2px solid var(--dark-elevated)", paddingBottom: "1rem" }}>
-        {["overview", "profiles", "projects", "leaderboard", "forum", "explorer"]
-          .concat(selectedArchive?.stats?.totalFeedPosts > 0 ? ["feed"] : [])
+        {SECTIONS
+          .filter((tab) => tab !== "feed" || selectedArchive?.stats?.totalFeedPosts > 0)
           .map((tab) => (
           <button
             key={tab}
@@ -325,6 +373,8 @@ export default function Archive() {
 
       {loading ? (
         <p>Loading...</p>
+      ) : detailError ? (
+        <LoadError title="Couldn't load this archive" onRetry={() => fetchArchiveDetails(archiveId)} />
       ) : selectedArchive && (
         <>
           {/* Overview Section */}
@@ -533,7 +583,7 @@ export default function Archive() {
                       margin: "0 0.5rem 0.5rem 0",
                       padding: "0.5rem 1rem",
                       backgroundColor: activeProject === num ? "var(--status-info, #007bff)" : "var(--surface-muted, #f8f9fa)",
-                      color: activeProject === num ? "white" : "black",
+                      color: activeProject === num ? "white" : "var(--text-body, black)",
                       border: "1px solid var(--surface-card-border, #ddd)",
                       borderRadius: "4px",
                       cursor: "pointer"
@@ -576,7 +626,7 @@ export default function Archive() {
                     )}
 
                     <h4 style={{ color: "var(--text-body, #333)", marginBottom: "0.5rem" }}>{project.title}</h4>
-                    <p style={{ color: "var(--text-muted, #666)", fontSize: "0.9rem" }}>{project.description}</p>
+                    <p style={{ color: "var(--text-muted, #666)", fontSize: "0.9rem", overflowWrap: "anywhere" }}>{project.description}</p>
                     <p style={{ fontWeight: "bold", color: "var(--status-positive, #28a745)", marginTop: "0.5rem" }}>
                       Received: {project.totalReceived || 0} CritCoin
                     </p>
@@ -767,7 +817,7 @@ export default function Archive() {
                     fontFamily: 'Space Mono, monospace',
                     lineHeight: '1.6'
                   }}>
-                    {post.content}
+                    {decodeText(post.content)}
                   </div>
 
                   <div style={{
@@ -982,114 +1032,15 @@ export default function Archive() {
 
           {/* Explorer Section - matches Explorer.js styling */}
           {activeSection === "explorer" && selectedArchive.transactions && (
-            <div>
-              <h1>🔍 CritCoin Explorer</h1>
+            <ExplorerSection archive={selectedArchive} getTypeColor={getTypeColor} getTypeIcon={getTypeIcon} formatDateTime={formatDateTime} />
+          )}
 
-              {/* Statistics */}
-              <div style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-                gap: "1rem",
-                marginBottom: "2rem"
-              }}>
-                <div style={{
-                  backgroundColor: "var(--surface-muted, #f8f9fa)",
-                  padding: "1rem",
-                  borderRadius: "8px",
-                  border: "1px solid var(--surface-card-border, #dee2e6)"
-                }}>
-                  <h4 style={{ color: "var(--text-body, #333)", margin: "0 0 0.5rem 0" }}>Total Transactions</h4>
-                  <p style={{ fontSize: "1.5rem", margin: 0, color: "var(--status-info, #007bff)" }}>
-                    {selectedArchive.stats?.totalTransactions?.toLocaleString() || 0}
-                  </p>
-                </div>
+          {activeSection === "bounties" && (
+            <Bounties archive={selectedArchive} formatDate={formatDate} />
+          )}
 
-                <div style={{
-                  backgroundColor: "var(--surface-muted, #f8f9fa)",
-                  padding: "1rem",
-                  borderRadius: "8px",
-                  border: "1px solid var(--surface-card-border, #dee2e6)"
-                }}>
-                  <h4 style={{ color: "var(--text-body, #333)", margin: "0 0 0.5rem 0" }}>Total Volume</h4>
-                  <p style={{ fontSize: "1.5rem", margin: 0, color: "var(--status-positive, #28a745)" }}>
-                    {selectedArchive.stats?.totalCritCoinTransferred?.toLocaleString() || 0} CC
-                  </p>
-                </div>
-              </div>
-
-              {/* Transaction List */}
-              <div style={{ backgroundColor: "var(--surface-card, white)", borderRadius: "8px", border: "1px solid var(--surface-card-border, #dee2e6)" }}>
-                <div style={{
-                  padding: "1rem",
-                  borderBottom: "1px solid var(--surface-card-border, #dee2e6)",
-                  backgroundColor: "var(--surface-muted, #f8f9fa)",
-                  fontWeight: "bold"
-                }}>
-                  <div style={{ display: "grid", gridTemplateColumns: "80px 1fr 1fr 100px 150px", gap: "1rem" }}>
-                    <span>Type</span>
-                    <span>From</span>
-                    <span>To</span>
-                    <span>Amount</span>
-                    <span>Time</span>
-                  </div>
-                </div>
-
-                {selectedArchive.transactions.length === 0 ? (
-                  <div style={{ padding: "2rem", textAlign: "center", color: "var(--text-muted, #666)" }}>
-                    No transactions recorded this semester.
-                  </div>
-                ) : (
-                  selectedArchive.transactions.slice(0, 100).map((tx, index) => (
-                    <div
-                      key={index}
-                      style={{
-                        padding: "1rem",
-                        borderBottom: index < Math.min(selectedArchive.transactions.length, 100) - 1 ? "1px solid var(--surface-card-border, #e9ecef)" : "none",
-                        backgroundColor: index % 2 === 0 ? "#ffffff" : "var(--surface-muted, #f8f9fa)"
-                      }}
-                    >
-                      <div style={{ display: "grid", gridTemplateColumns: "80px 1fr 1fr 100px 150px", gap: "1rem", alignItems: "center" }}>
-                        <span style={{
-                          color: getTypeColor(tx.type),
-                          fontWeight: "bold",
-                          fontSize: "0.85rem"
-                        }}>
-                          {getTypeIcon(tx.type)} {tx.category === 'bountyPayout' ? 'bounty payout' : (tx.type?.replace('_', ' ') || 'transfer')}
-                          {tx.offChain && (
-                            <div style={{ fontWeight: "normal", fontSize: "0.75rem", color: "var(--text-muted, #6c757d)" }}>recorded by admin</div>
-                          )}
-                          {tx.duplicate && (
-                            <div style={{ fontWeight: "normal", fontSize: "0.75rem", color: "var(--text-muted, #6c757d)" }}>duplicate (ignored)</div>
-                          )}
-                        </span>
-
-                        <span style={{ color: "var(--text-body, #333)" }} title={tx.fromWallet}>
-                          {tx.fromName || tx.fromWallet?.slice(0, 8) + '...'}
-                        </span>
-
-                        <span style={{ color: "var(--text-body, #333)" }} title={tx.toWallet}>
-                          {tx.toName || tx.toWallet?.slice(0, 8) + '...'}
-                        </span>
-
-                        <span style={{ fontWeight: "bold", color: "var(--status-positive, #28a745)" }}>
-                          {tx.amount} CC
-                        </span>
-
-                        <span style={{ fontSize: "0.85rem", color: "var(--text-muted, #6c757d)" }}>
-                          {formatDateTime(tx.timestamp)}
-                        </span>
-                      </div>
-                    </div>
-                  ))
-                )}
-
-                {selectedArchive.transactions.length > 100 && (
-                  <div style={{ padding: "1rem", textAlign: "center", color: "var(--text-muted, #666)", borderTop: "1px solid var(--surface-card-border, #e9ecef)" }}>
-                    Showing first 100 of {selectedArchive.transactions.length} transactions
-                  </div>
-                )}
-              </div>
-            </div>
+          {activeSection === "prediction" && (
+            <Predictions archive={selectedArchive} />
           )}
 
           {/* Feed Section - read-only, author-free like the live feed */}
@@ -1099,7 +1050,9 @@ export default function Archive() {
               <p style={{ color: "var(--text-muted, rgba(255,255,255,0.6))", marginBottom: "1.5rem" }}>
                 {selectedArchive.stats?.totalFeedPosts} posts, shown without names.
               </p>
-              {feedPosts === null ? (
+              {feedError ? (
+                <LoadError title="Couldn't load the archived feed" onRetry={() => setFeedError(false)} />
+              ) : feedPosts === null ? (
                 <p>Loading...</p>
               ) : (
                 <FeedGrid posts={feedPosts} onOpen={setOpenFeedPost} absoluteDates />

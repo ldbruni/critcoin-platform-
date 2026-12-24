@@ -85,7 +85,9 @@ export default function Profiles() {
         setProfile(data);
         setForm({
           name: data.name || "",
-          birthday: data.birthday || "",
+          // The API never sends birthdays; editing keeps the one on file
+          // unless a new one is entered.
+          birthday: "",
           starSign: data.starSign || ""
         });
       } else if (res.status === 404) {
@@ -161,7 +163,9 @@ export default function Profiles() {
       return;
     }
 
-    if (!form.birthday.match(/^\d{4}-\d{2}-\d{2}$/)) {
+    // A birthday is required to create a profile; when editing, blank keeps
+    // the one on file.
+    if ((!profile || form.birthday) && !form.birthday.match(/^\d{4}-\d{2}-\d{2}$/)) {
       alert("Please enter a valid date in YYYY-MM-DD format");
       return;
     }
@@ -194,7 +198,7 @@ export default function Profiles() {
       const formData = new FormData();
       formData.append('wallet', wallet);
       formData.append('name', form.name);
-      formData.append('birthday', form.birthday);
+      if (form.birthday) formData.append('birthday', form.birthday);
       formData.append('starSign', form.starSign);
       // No balance field: the server computes it from the ledger itself.
 
@@ -514,7 +518,6 @@ export default function Profiles() {
             </div>
           )}
           <p><strong>Name:</strong> {profile.name}</p>
-          <p><strong>Birthday:</strong> {profile.birthday}</p>
           <p><strong>Star Sign:</strong> {profile.starSign}</p>
           <button onClick={() => setEditing(true)}>Edit</button>
         </>
@@ -596,12 +599,18 @@ export default function Profiles() {
               onChange={handleChange}
               maxLength="50"
               required            /><br />
+            {profile && (
+              <small style={{ display: "block", color: "var(--text-muted)" }}>
+                Birthday: leave blank to keep the one on file. It is never shown on the site.
+              </small>
+            )}
             <input
               name="birthday"
               type="date"
               value={form.birthday}
               onChange={handleChange}
-              required            /><br />
+              aria-label="Birthday"
+              required={!profile}            /><br />
             <select
               name="starSign"
               value={form.starSign}

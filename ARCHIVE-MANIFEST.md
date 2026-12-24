@@ -12,9 +12,11 @@ project numbers by hand**, and those are exactly where a new project slot goes
 missing without anyone noticing. They are listed below under
 [Adding a project number](#adding-a-project-number).
 
-Capture and preview live in [backend/routes/archive.js](backend/routes/archive.js);
+Capture and preview live in [backend/routes/archive.js](backend/routes/archive.js)
+and [backend/lib/archiveSnapshot.js](backend/lib/archiveSnapshot.js);
 the archive shape is [backend/models/SemesterArchive.js](backend/models/SemesterArchive.js);
-the read-only viewer is [frontend/src/pages/Archive.js](frontend/src/pages/Archive.js).
+the read-only viewer is the frozen design bundle
+[frontend/src/archive/](frontend/src/archive/) (see "Archive design" below).
 
 ## Captured collections
 
@@ -25,8 +27,8 @@ the read-only viewer is [frontend/src/pages/Archive.js](frontend/src/pages/Archi
 | `posts` | `hidden != true` | `posts[]` | Forum |
 | `comments` | `archived != true` | nested in `posts[].comments` | Forum (under each post) |
 | `transactions` | all rows | `transactions[]` | Explorer |
-| `bounties` | all rows | `bounties[]` | *(captured; no tab — see Known gaps)* |
-| `predictions` | `archived != true` | `predictions[]` | *(captured; no tab — see Known gaps)* |
+| `bounties` | all rows | `bounties[]` | Bounties |
+| `predictions` | `archived != true` | `predictions[]` | Prediction |
 | `feedposts` | `hidden != true` | `feedPosts[]` — **with authorship** | Feed *(author-free; tab shown only when the archive has feed posts)* |
 | *(derived from `projects`)* | top 3 by `totalReceived`, **per project number 1–5** | `leaderboard[]` | Leaderboard + Overview |
 
@@ -143,7 +145,7 @@ incomplete. Verified against Project 5.
 | [backend/routes/archive.js](backend/routes/archive.js) | **archive leaderboard snapshot loop** — miss this and the archive holds the submissions but no leaderboard group |
 | [frontend/src/pages/Projects.js](frontend/src/pages/Projects.js) | project tab bar |
 | [frontend/src/pages/Leaderboard.js](frontend/src/pages/Leaderboard.js) | live leaderboard sections |
-| [frontend/src/pages/Archive.js](frontend/src/pages/Archive.js) | **archived project tabs** — miss this and the data is captured but unreachable |
+| [frontend/src/archive/designs/v2/ArchiveApp.js](frontend/src/archive/designs/v2/ArchiveApp.js) | **archived project tabs** — frozen: a new slot needs a new design bundle, or a deliberate, recorded exception — miss this and the data is captured but unreachable |
 | [backend/routes/predictions.js](backend/routes/predictions.js) | validator bound and the `predictionEnabled*` settings keys, *if* the slot gets a prediction round |
 | [frontend/src/pages/Prediction.js](frontend/src/pages/Prediction.js) | `PROJECTS`, *if* the slot gets a prediction round |
 | [frontend/src/pages/Admin.js](frontend/src/pages/Admin.js) | prediction toggle list, *if* the slot gets a prediction round |
@@ -157,28 +159,104 @@ projects 2–5.
 |---|---|
 | `whitelists` | The class roster is admin intent that **persists across semesters**, not per-semester content. Like bounties, it is not cleared by `clear-current`. |
 | `deploys` | Operational deploy-round tracking. The value it moves already lands in `transactions` (the authoritative ledger), which *is* archived. |
-| `systemsettings` | Live configuration, not semester content. Note this means the per-project prediction open/closed flags and the Feed's run settings (start date, days, daily target, time zone) are **not** captured. |
+| `systemsettings` | Live configuration, not copied. The settings that shaped the semester's pages **are** snapshotted into `pageSettings` (page visibility, prediction open/closed flags, the Feed's run settings, the active critique project), and the chain sync record into `adminRecord.chainSync`. |
+| `nonces` | Sign-in nonces (empty on `main`; used by the quarantined SIWE work). Transient authentication state, not semester content. |
 | `semesterarchives` | The archive container itself. |
+
+## Added in Fall 2026
+
+| Field | What | Public? |
+|---|---|---|
+| `designVersion` | `v1` or `v2`: the design the semester ran on, so the archive opens in it. Fall 2025 and Winter 2026 are `v1` (`backend/migrations/tag-archive-designs.js`); a missing value reads as `v1`. | yes |
+| `projects[].projectId` | The live project's `_id`. | yes |
+| `transactions[].relatedId`, `projectNumber`, `projectTitle`, `blockNumber` | Which project an investment credited, so totals can be recomputed from the archive alone. | yes |
+| `bounties[].completedAt` | | yes |
+| `balances[]` | Each student's ledger balance at snapshot time (`wallet`, `name`, `balance`, `received`, `sent`), duplicates excluded: the Home page figure. Checked by `verify-archive`. | **no — admin only** |
+| `pageSettings` | Page visibility, prediction open/closed flags, Feed run settings, active critique project. | yes |
+| `explorerStats` | The Explorer stats panel at snapshot time; `last24h` is the 24 hours before `archivedAt`. | yes |
+| `sourceCounts`, `sourceFingerprint` | Live counts per collection, and a hash of the captured data. `clear-current` only runs while the live data still has this fingerprint. | no (admin) |
+| `verification` | The latest `verify-archive` result. | no (admin) |
+| `adminRecord` | Chain sync record; suspected double sends with the admin's review (`reviewed-left-unchanged` + note); ledger vs chain per student with the unexplained remainder; chain transfers the sync skipped. | **no — admin only** |
+
+### Pages deliberately not archived publicly
+
+| Live page | Why excluded |
+|---|---|
+| Home (student balances) | Each student's final CritCoin balance is kept for the instructor, not published. There is no Balances page in the archive, and no public response carries `balances`. They are stored in the archive, returned only by the admin record route, and still checked by `verify-archive` (check 3). |
+| Admin | Admin tools, not semester content. |
+
+### Public vs admin-only
+
+Public archive responses never carry **student birthdays**, **Feed authorship**,
+**student balances**, `verification`, `sourceCounts`, `sourceFingerprint`
+or `adminRecord`. `GET /:archiveId` selects `SemesterArchive.PUBLIC_EXCLUDE`;
+each section route selects only its own field, and profiles go through
+`publicProfile`. This applies to every archive, including the older ones, whose
+stored birthdays are left in place for the admin record. The admin-only reads
+are `GET /admin/:wallet/feed/:id` (authorship) and `GET /admin/:wallet/record/:id`
+(birthdays, authorship, balances, `adminRecord`, verification). The live API follows the
+same rule: `Profile`'s `toJSON` drops `birthday`.
+
+### Suspected double sends
+
+Left unmarked by the admin's decision, they are ordinary investments in the
+archive, exactly as on the live site, and listed in `adminRecord.suspectedDuplicates`
+with the review. `verify-archive` reports them and never fails on them.
+
+## verify-archive
+
+`node backend/scripts/verify-archive.js --name "<archive>" --frontend <url> --api <url> [--record]`
+
+1. Every database collection is archived with counts equal to live (or, after a
+   clear, to `sourceCounts`), or listed above as excluded.
+2. Every archived page (`/archive/:id/<overview|profiles|projects|leaderboard|forum|feed|explorer|bounties|prediction>`)
+   shows the archive's data with no console errors, failed requests or
+   sideways scrolling, at 1366px and 390px; public responses carry no
+   birthdays, Feed authors or balances; every archive opens in its own design.
+   The browser runs with **normal web security**, so an API that refuses the
+   site's address (CORS) fails the check; pages are opened directly by URL, and
+   one is refreshed. Forum posts must show as the students typed them, with no
+   HTML codes.
+3. Project totals equal the sum of the archive's own investments (and live),
+   leaderboard order matches, balances equal the archive's rows (and the live ledger).
+4. Every image URL loads, rotated project images with their rotation.
+5. The archive bundle imports nothing from the live site, and a build with the
+   live theme, base styles and shared components changed renders byte-identical
+   computed styles on every archive page, in v2 and Classic.
+
+The script reads the API's rate-limit headers and waits for the next window
+rather than using it up, so a production run can take over 15 minutes.
+
+`--record` stores the result on the archive. Run it after the clear as well;
+with live data gone, any page still reading it fails check 2.
+
+## Archive design
+
+`/archive` is a separate application (`frontend/src/index.js` routes on the
+first page load). `frontend/src/archive/ArchiveEntry.js` loads the frozen
+bundle for the archive's `designVersion`; `designs/v2/` holds frozen copies of
+the v2 styles (including bootstrap 4.6.1 and `mobile-fix.css`), `ThemeScope`,
+`FeedGrid`, the Cloudinary helper and the nav chrome, and renders v1 through the
+frozen `theme-v1.css`. The live site links to it with a full page load, so
+their styles never mix. Bundles are never edited; see CLAUDE.md, "Frozen designs".
 
 ## Clear-current behavior (post-archive reset)
 
-`POST /clear-current` deletes `profiles` (except the admin wallet), `projects`,
+`POST /clear-current` **refuses to run** (409) unless an archive's
+`sourceFingerprint` equals the live data's, `verify-archive --record` passed on
+it at that same fingerprint, and its data checks still pass. Admin → Semester
+shows why it is blocked (`GET /admin/:wallet/clear-status`). Then it deletes `profiles` (except the admin wallet), `projects`,
 `posts`, `comments`, `transactions`, `predictions`, and `feedposts` (their
 Cloudinary images are kept — the archive still points at them). It does **not** delete
 `bounties` or `whitelists` — those are intentionally durable. It also deletes the
-`chainSyncSince` setting, pausing chain auto-sync until the next manual sync. Nothing on-chain is
+`chainSyncSince` setting, pausing chain auto-sync until the next manual sync,
+and Sync from Chain refuses a start time before the newest archive. Nothing on-chain is
 touched; student wallets keep whatever CritCoin they hold on Sepolia.
 
 ## Known gaps (tracked, not yet closed)
 
-- **`GET /preview` is shadowed and returns nothing usable.** It is declared
-  *after* `GET /:archiveId` in `archive.js`, so Express matches the literal path
-  `/preview` to the ObjectId route, `findById("preview")` throws, and the admin
-  UI renders 0 for every count. It does **not** affect what `POST /create`
-  captures. Any literal GET path added to this router must be declared before
-  `/:archiveId`.
-- **`GET /preview` does not count predictions**, even once un-shadowed. (It
-  does count feed posts.)
-- **Bounties and predictions have no read-only tab** in `Archive.js`, though both
-  are captured and counted. The viewer's tabs are overview, profiles, projects,
-  leaderboard, forum, explorer.
+- The 909 CC transfer of Oct 6 to a wallet whose profile is archived is not in
+  the ledger (no profile to credit). It is reported in Fall 2026's
+  `adminRecord.unimportedTransfers` and as that sender's unexplained drift.
+- Archived images are Cloudinary URLs. Nothing in the code deletes them, but
+  deleting assets in the Cloudinary console would break archives.

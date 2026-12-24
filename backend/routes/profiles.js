@@ -249,7 +249,7 @@ router.post("/", uploadLimiter, upload.single('photo'), validateProfileCreation,
       photo: photoUrl
     });
     
-    console.log("Attempting to save profile:", profile);
+    console.log("Attempting to save profile:", profile.wallet);
     await profile.save();
     console.log("Profile saved successfully");
 
@@ -267,12 +267,20 @@ router.post("/", uploadLimiter, upload.single('photo'), validateProfileCreation,
 router.post("/update", upload.single('photo'), async (req, res) => {
   const { wallet, name, birthday, starSign } = req.body;
   
-  console.log("Profile update request:", { wallet, name, birthday, starSign });
-  
+  console.log("Profile update request:", { wallet, name, starSign, birthdayChanged: Boolean(birthday) });
+
   if (!wallet) return res.status(400).send("Wallet required");
 
   try {
-    const updateData = { name, birthday, starSign };
+    // Birthdays are never sent back to the browser (see models/Profiles.js), so
+    // the edit form can't prefill one; a blank birthday keeps the one on file.
+    const updateData = { name, starSign };
+    if (birthday) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(birthday)) {
+        return res.status(400).json({ error: "Invalid date format (YYYY-MM-DD)" });
+      }
+      updateData.birthday = birthday;
+    }
     
     // Process uploaded photo if provided
     if (req.file) {
@@ -327,7 +335,7 @@ router.post("/update", upload.single('photo'), async (req, res) => {
     );
     if (!updated) return res.status(404).send("Profile not found");
     
-    console.log("Profile updated successfully:", updated);
+    console.log("Profile updated successfully:", updated.wallet);
     res.json(updated);
   } catch (err) {
     console.error("Profile update error:", err);

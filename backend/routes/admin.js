@@ -11,6 +11,7 @@ const Project = require("../models/Project");
 const Transaction = require("../models/Transaction");
 const { GRANT_CATEGORIES } = Transaction;
 const SystemSettings = require("../models/SystemSettings");
+const SemesterArchive = require("../models/SemesterArchive");
 const Whitelist = require("../models/Whitelist");
 const FeedPost = require("../models/FeedPost");
 const { normalizeWallet, listRoster } = require("../lib/whitelist");
@@ -777,6 +778,15 @@ router.post("/chain-sync/commit", authenticateAdmin, async (req, res) => {
   if (params.error) return res.status(400).json({ error: params.error });
 
   try {
+    // A start time before the newest archive would re-import an archived
+    // semester's transfers once its students' profiles exist again (the
+    // whitelist persists). Preview stays open; committing is refused.
+    const newest = await SemesterArchive.findOne().sort({ archivedAt: -1 }).select("name archivedAt").lean();
+    if (newest && new Date(params.since) < newest.archivedAt) {
+      return res.status(400).json({
+        error: `Start time is before the "${newest.name}" archive (${newest.archivedAt.toISOString()}). Choose a time after it.`
+      });
+    }
     const result = await chainSync.commitSync(params);
     await chainSync.saveSyncSettings(params, req.body.adminWallet);
     res.json(result);
