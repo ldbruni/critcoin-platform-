@@ -37,12 +37,21 @@ cloudinary.uploader.upload_stream = (options, cb) => ({
   }
 });
 
+// ...and serve the stored uploads back, for the archive's image check.
+const realFetch = global.fetch;
+global.fetch = async (url, init) => {
+  if (new URL(url).hostname !== "res.cloudinary.com") return realFetch(url, init);
+  const upload = uploads.find((u) => url.endsWith(`/${u.options.folder}/${u.options.public_id}.jpg`));
+  return upload ? new Response(upload.buffer, { headers: { "Content-Type": "image/jpeg" } }) : new Response("", { status: 404 });
+};
+
 const { uploadImage } = require("../lib/images");
 const FeedPost = require("../models/FeedPost");
 const Whitelist = require("../models/Whitelist");
 const Profile = require("../models/Profiles");
 const SemesterArchive = require("../models/SemesterArchive");
 const { dayKey } = require("../lib/feed");
+const { verifyData } = require("../lib/archiveVerify");
 
 let passed = 0;
 function check(name, fn) {
@@ -257,8 +266,22 @@ async function main() {
     const body = await res.json();
     assert.ok(body.posts.every((p) => p.authorWallet));
   });
-  await check("clear-current removes live feed posts", async () => {
-    const res = await postJson("/api/archive/clear-current", { confirmed: true, ...(await adminBody()) });
+  const clear = async () => postJson("/api/archive/clear-current", { confirmed: true, ...(await adminBody()) });
+  await check("clear-current refuses an archive that hasn't passed verify-archive", async () => {
+    const res = await clear();
+    assert.strictEqual(res.status, 409);
+    assert.match((await res.json()).error, /has not passed verify-archive/);
+    assert.strictEqual(await FeedPost.countDocuments(), 5);
+  });
+  await check("clear-current removes live feed posts once the archive is verified", async () => {
+    // What `verify-archive --record` stores. Its data checks run for real here;
+    // its page checks need a built site and are covered by that script.
+    const archive = await SemesterArchive.findById(archiveId).lean();
+    const { passed: dataPassed, checks } = await verifyData(archive);
+    assert.ok(dataPassed, JSON.stringify(checks.flatMap((c) => c.failures)));
+    await SemesterArchive.updateOne({ _id: archiveId }, { $set: { verification: { passed: true, fingerprint: archive.sourceFingerprint, at: new Date() } } });
+    const res = await clear();
+    assert.strictEqual(res.status, 200, await res.clone().text());
     assert.strictEqual((await res.json()).deleted.feedPosts, 5);
     assert.strictEqual(await FeedPost.countDocuments(), 0);
   });

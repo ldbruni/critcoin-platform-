@@ -9,20 +9,21 @@
 const express = require("express");
 const rateLimit = require("express-rate-limit");
 const critique = require("../lib/critique");
+const { clientAddress } = require("../lib/rateLimits");
 const router = express.Router();
 
 const WALLET = /^0x[a-f0-9]{40}$/;
 const HOLD_ID = /^[a-f0-9]{32}$/;
 const text = (value) => (typeof value === "string" ? value.trim().toLowerCase() : "");
 
-// Mounted ahead of the site-wide limiter, with its own. That one allows 100
-// requests per 15 minutes per address, and a class shares one address, so a busy
-// critique would use it up - and a send that can't be checked is refused.
+// Mounted ahead of the site-wide limiter, with its own. That one counts
+// per address, which a whole class can share, and a send that can't be checked is
+// refused. This one counts per wallet.
 router.use(express.json({ limit: "10kb" }));
 router.use(rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 300,
-  keyGenerator: (req) => text(req.body?.fromWallet) || text(req.body?.holdId) || text(req.path.split("/")[2]) || req.ip,
+  keyGenerator: (req) => text(req.body?.fromWallet) || text(req.body?.holdId) || text(req.path.split("/")[2]) || clientAddress(req),
   message: { error: "Too many requests, please try again later" },
   standardHeaders: true,
   legacyHeaders: false

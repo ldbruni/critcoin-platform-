@@ -183,4 +183,4 @@ Almost always a missing/invalid `MONGO_URI` or `ADMIN_WALLET`. The Railway logs 
 Verify the three `CLOUDINARY_*` variables are set on Railway. Legacy images served from `backend/uploads/` also have to match a strict filename pattern — see [HANDOFF.md](HANDOFF.md) §7.
 
 **429 Too Many Requests**
-Global rate limit is 100 requests / 15 minutes per IP in production. A whole classroom behind one campus NAT can trip it; raise the limit in `backend/server.js` if that becomes routine.
+Limits are per visitor address, in `backend/lib/rateLimits.js`: 12,000 requests / 15 minutes for the site (a class can share one address), and 100 refused requests / 15 minutes on the admin and other signed routes. `/api/critique` counts per wallet instead.

@@ -290,10 +290,8 @@ router.post("/send-coin", async (req, res) => {
       }
     }
 
-    project.totalReceived += Number(amount);
-    await project.save();
-
-    // Log the transaction
+    // The row first, then the total, as the chain sync does. The unique txHash
+    // lets only one of them record a send, and only that one raises the total.
     const transaction = new Transaction({
       fromWallet: fromWallet.toLowerCase(),
       toWallet: toWallet.toLowerCase(),
@@ -303,11 +301,25 @@ router.post("/send-coin", async (req, res) => {
       relatedId: projectId,
       txHash: realTxHash
     });
-    await transaction.save();
+    try {
+      await transaction.save();
+    } catch (err) {
+      if (err.code !== 11000) throw err;
+      // The chain sync recorded this send a moment ago.
+      const existing = await Transaction.findOne({ txHash: realTxHash });
+      const current = await Project.findById(projectId);
+      return res.json({
+        message: "CritCoin tip already recorded",
+        totalReceived: current.totalReceived,
+        transactionId: existing._id
+      });
+    }
+    // $inc, so two different sends at the same moment both count.
+    const credited = await Project.findByIdAndUpdate(projectId, { $inc: { totalReceived: Number(amount) } }, { new: true });
 
     res.json({ 
       message: "CritCoin sent successfully",
-      totalReceived: project.totalReceived,
+      totalReceived: credited.totalReceived,
       transactionId: transaction._id
     });
   } catch (err) {

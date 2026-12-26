@@ -214,7 +214,7 @@ Ordered roughly by how much trouble they'll cause.
 
 7. **The `Emoji` component is unused.** [frontend/src/components/Emoji.js](frontend/src/components/Emoji.js) exists and [EMOJI-REPLACEMENT-EXAMPLE.md](EMOJI-REPLACEMENT-EXAMPLE.md) documents the plan, but the only call site in `FormPage.js` is commented out and the required PNGs were never added.
 
-8. **Rate limiting is global** (100 req / 15 min in production). Image-heavy pages can brush against it. Admin routes skip the limiter in development only. `/api/health` is declared before the limiter and is exempt.
+8. **Rate limits are per visitor address** ([backend/lib/rateLimits.js](backend/lib/rateLimits.js)): 12,000 requests / 15 min for the site, because a class can share one address, and 100 *refused* requests / 15 min on the admin and other signed routes. The address comes from Railway's `X-Real-IP`; `req.ip` is one of Railway's proxies and changes between requests. `/api/health` is exempt, and `/api/critique` counts per wallet.
 
 9. **Ethers v5, not v6.** `new ethers.providers.Web3Provider(...)`, `token.deployed()`, `deployer.getBalance()`. Upgrading to v6 is a breaking change across `Projects.js`, `Admin.js`, `Dapp.js`, `backend/lib/chain.js`, and `scripts/deploy.js`.
 

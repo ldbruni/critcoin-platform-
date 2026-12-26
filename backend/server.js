@@ -20,7 +20,7 @@ if (process.env.NODE_ENV === 'production') {
 // Security middleware
 const mongoSanitize = require('express-mongo-sanitize');
 const helmet = require('helmet');
-const rateLimit = require('express-rate-limit');
+const { siteLimiter, limitSignedRoutes } = require('./lib/rateLimits');
 // Routes
 const profileRoutes = require("./routes/profiles");
 const postRoutes = require("./routes/posts");
@@ -131,20 +131,9 @@ app.get('/api/health', (req, res) => {
 // Also ahead of the limiter: it has its own (see routes/critique.js).
 app.use("/api/critique", critiqueRoutes);
 
-// Rate limiting - more lenient in development
-const generalLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: process.env.NODE_ENV === 'production' ? 100 : 500, // More requests allowed in dev
-  message: { error: 'Too many requests, please try again later' },
-  standardHeaders: true,
-  legacyHeaders: false,
-  skip: (req) => {
-    // Skip rate limiting for admin in development
-    return process.env.NODE_ENV !== 'production' && req.path.startsWith('/api/admin');
-  }
-});
-
-app.use(generalLimiter);
+// Request limits per visitor address (lib/rateLimits.js)
+limitSignedRoutes(app);
+app.use(siteLimiter);
 app.use(express.json({ limit: '10mb' }));
 
 // Serve static files for profile photos

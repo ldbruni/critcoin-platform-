@@ -45,8 +45,8 @@ const FRONTEND = path.join(REPO, "frontend");
 
 const VIEWPORTS = { desktop: { width: 1366, height: 900 }, phone: { width: 390, height: 844, isMobile: true, hasTouch: true } };
 
-// The API allows a fixed number of requests per window (100 per 15 minutes in
-// production), possibly shared with everyone using the site. Follow its
+// The API allows a fixed number of requests per window (see
+// lib/rateLimits.js), possibly shared with everyone using the site. Follow its
 // rate-limit headers and wait for the next window before eating into RESERVE.
 const RESERVE = 40;
 const rate = { remaining: Infinity, resetAt: 0 };

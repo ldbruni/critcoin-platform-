@@ -2,8 +2,7 @@
 const express = require("express");
 const router = express.Router();
 const { param, body, validationResult } = require('express-validator');
-// Temporarily disable rate limiting
-// const rateLimit = require('express-rate-limit');
+const { clientAddress } = require("../lib/rateLimits");
 const Profile = require("../models/Profiles");
 const Post = require("../models/Post");
 const Bounty = require("../models/Bounty");
@@ -75,7 +74,7 @@ const authenticateAdmin = async (req, res, next) => {
       console.warn('❌ Invalid admin signature attempt:', {
         recovered: recoveredAddress,
         expected: ADMIN_WALLET,
-        ip: req.ip,
+        ip: clientAddress(req),
         userAgent: req.headers['user-agent']
       });
       return res.status(403).json({ error: 'Invalid admin signature' });
@@ -85,7 +84,7 @@ const authenticateAdmin = async (req, res, next) => {
     console.log('✅ Admin authenticated:', {
       action: expectedAction,
       timestamp: new Date().toISOString(),
-      ip: req.ip
+      ip: clientAddress(req)
     });
     
     next();
@@ -122,8 +121,8 @@ const withPayouts = async (bounties) => {
   return bounties.map((b) => ({ ...b.toObject(), payouts: byBounty.get(String(b._id)) || [] }));
 };
 
-// Rate limiting for admin endpoints - temporarily disabled
-const adminRateLimit = (req, res, next) => next(); // Dummy middleware
+// Does nothing: the admin routes' limit is applied in server.js (lib/rateLimits.js).
+const adminRateLimit = (req, res, next) => next();
 
 // Admin authentication for GET routes (uses query parameters)
 const authenticateAdminGET = async (req, res, next) => {
@@ -178,7 +177,7 @@ const authenticateAdminGET = async (req, res, next) => {
       console.warn('❌ Invalid admin signature attempt (GET):', {
         recovered: recoveredAddress,
         expected: ADMIN_WALLET,
-        ip: req.ip,
+        ip: clientAddress(req),
         route: req.route.path
       });
       return res.status(403).json({ error: 'Invalid admin signature' });
@@ -188,7 +187,7 @@ const authenticateAdminGET = async (req, res, next) => {
     console.log('✅ Admin authenticated (GET):', {
       route: req.route.path,
       timestamp: new Date().toISOString(),
-      ip: req.ip
+      ip: clientAddress(req)
     });
     
     next();

@@ -1,6 +1,6 @@
 // End-to-end check of the critique investment limit:
 //   node scripts/verify-critique-limit.js [--out <dir for screenshots>]
-//     --part api|home|projects|admin   run one part only
+//     --part api|home|projects|admin|class   run one part only
 //     --site-build <dir>               reuse the build in <dir>, or put it there
 //     --build-only                     just make that build
 //     --port <n>                       use ports n and n+1
@@ -18,12 +18,12 @@ const path = require("path");
 const { execSync } = require("child_process");
 const { MongoMemoryReplSet } = require("mongodb-memory-server");
 
-const PARTS = ["api", "home", "projects", "admin"];
+const PARTS = ["api", "home", "projects", "admin", "class"];
 const partArg = process.argv.indexOf("--part");
 const PART = partArg > 0 ? process.argv[partArg + 1] : null;
 if (PART && !PARTS.includes(PART)) throw new Error(`--part must be one of ${PARTS.join(", ")}`);
 const runs = (part) => !PART || PART === part;
-const API_ONLY = PART === "api";
+const API_ONLY = PART === "api" || PART === "class";
 const buildArg = process.argv.indexOf("--site-build");
 const outArg = process.argv.indexOf("--out");
 const OUT = outArg > 0 ? process.argv[outArg + 1] : fs.mkdtempSync(path.join(os.tmpdir(), "critique-limit-"));
@@ -49,7 +49,9 @@ const person = (name) => {
 };
 const admin = person("Admin");
 const P = Object.fromEntries(["Ana", "Ben", "Cal", "Dee", "Eli", "Fay", "Gus", "Hal", "Ivy", "Jo"].map((n) => [n, person(n)]));
-const everyone = [admin, ...Object.values(P)];
+// 30 more students for the class simulation.
+const CLASS = runs("class") ? Array.from({ length: 30 }, (_, i) => person(`Student ${i + 1}`)) : [];
+const everyone = [admin, ...Object.values(P), ...CLASS];
 
 let passed = 0;
 const failures = [];
@@ -95,7 +97,8 @@ async function startChain() {
 }
 // A transfer sent straight from the wallet, with no site involved. Stamped with
 // the real time: the local chain's own clock can run a second or two behind.
-const transfer = async (from, to, amount) => {
+// One at a time, so two can't ask for the same block time.
+const sendTransfer = async (from, to, amount) => {
   const latest = await chain.request({ method: "eth_getBlockByNumber", params: ["latest", false] });
   const now = Math.max(Math.floor(Date.now() / 1000), Number(latest.timestamp));
   await chain.request({ method: "evm_setNextBlockTimestamp", params: [now] });
@@ -104,6 +107,8 @@ const transfer = async (from, to, amount) => {
     params: [{ from: from.wallet, to: TOKEN, data: iface.encodeFunctionData("transfer", [to.wallet, amount]) }]
   });
 };
+let lastTransfer = Promise.resolve();
+const transfer = (...args) => (lastTransfer = lastTransfer.catch(() => {}).then(() => sendTransfer(...args)));
 
 // Calls the server as many different visitors: the site-wide limiter counts
 // requests per address, and one address couldn't make this many.
@@ -200,7 +205,7 @@ async function main() {
   const image = "data:image/gif;base64,R0lGODlhAQABAIAAAMLCwgAAACH5BAAAAAAALAAAAAABAAEAAAICRAEAOw==";
   await Profile.create(everyone.map((p) => ({ wallet: p.wallet, name: p.name, birthday: "2000-01-01", starSign: "Capricorn" })));
   await Whitelist.create(everyone.map((p) => ({ wallet: p.wallet, addedBy: "test" })));
-  for (const p of Object.values(P)) for (let n = 1; n <= 5; n++) await Project.create({ authorWallet: p.wallet, projectNumber: n, title: `${p.name} P${n}`, description: "Oil on canvas", image });
+  for (const p of [...Object.values(P), ...CLASS]) for (let n = 1; n <= 5; n++) await Project.create({ authorWallet: p.wallet, projectNumber: n, title: `${p.name} P${n}`, description: "Oil on canvas", image });
   // Site balances to match the chain, dated before any critique.
   await Transaction.create(everyone.map((p) => ({ fromWallet: "system", toWallet: p.wallet, amount: 1000000, type: "manualAdjustment", description: "Manual adjustment: test start", timestamp: new Date(Date.now() - 864e5) })));
   await Critique.syncIndexes();
@@ -409,6 +414,8 @@ async function main() {
 
   }
 
+  if (runs("class")) await classroom({ Project, Transaction });
+
   if (!API_ONLY) await site({ siteDir, Transaction, freshCritique, spend });
 
   if (runs("api")) {
@@ -433,6 +440,166 @@ async function main() {
   await mongoose.disconnect();
   await mongod.stop();
   process.exit(failures.length ? 1 : 0);
+}
+
+// One request from a given visitor, as Railway passes it on.
+const visit = async (address, route, { method = "GET", body, headers = {} } = {}) => {
+  const res = await call(API + route, {
+    method, body: body && JSON.stringify(body),
+    headers: { ...headers, "X-Real-IP": address, ...(body && { "Content-Type": "application/json" }) }
+  });
+  const text = await res.text();
+  let json; try { json = JSON.parse(text); } catch { json = { text }; }
+  return { code: res.status, headers: res.headers, json };
+};
+
+async function classroom({ Project, Transaction }) {
+  // Stored total vs the investments behind it, for every project.
+  const totalsMatch = async () => {
+    for (const p of await Project.find().lean()) {
+      const [s] = await Transaction.aggregate([{ $match: { type: "project_tip", relatedId: String(p._id) } }, { $group: { _id: null, total: { $sum: "$amount" } } }]);
+      assert.strictEqual(p.totalReceived, s?.total || 0, `${p.title}: stored total vs its investments`);
+    }
+  };
+  const record = (from, to, amount, project, txHash) => post("/api/projects/send-coin", { fromWallet: from.checksum, toWallet: to.checksum, amount, projectId: project._id, txHash });
+  const total = async (project) => (await Project.findById(project._id)).totalReceived;
+  // Runs `between` once, right after the next Transaction[method] call has read.
+  const pauseAfter = (method, between) => {
+    const original = Transaction[method];
+    Transaction[method] = function (...args) {
+      Transaction[method] = original;
+      return (async () => { const r = await original.apply(this, args); await between(); return r; })();
+    };
+    return () => { Transaction[method] = original; };
+  };
+
+  console.log("\nAPI: the sync and the project page recording the same send");
+  await freshCritique();
+  const { Ana, Ben, Cal, Dee } = P;
+  const benProject = await Project.findOne({ authorWallet: Ben.wallet, projectNumber: lastProject });
+  await check("the sync records it while the project page is recording it: raised once", async () => {
+    const before = await total(benProject);
+    const txHash = await transfer(Ana, Ben, 100);
+    let ran = false;
+    const restore = pauseAfter("findOne", async () => { ran = true; assert.strictEqual((await sync()).imported, 1); });
+    const r = await record(Ana, Ben, 100, benProject, txHash);
+    restore();
+    assert.ok(ran, "the sync didn't run in between");
+    assert.strictEqual(r.code, 200, JSON.stringify(r));
+    assert.strictEqual(r.totalReceived, before + 100);
+    assert.strictEqual(await total(benProject), before + 100);
+    assert.strictEqual(await Transaction.countDocuments({ txHash }), 1);
+  });
+  await check("the project page records it while the sync is importing it: raised once", async () => {
+    const before = await total(benProject);
+    const txHash = await transfer(Ana, Ben, 200);
+    let ran = false;
+    const restore = pauseAfter("distinct", async () => { ran = true; assert.strictEqual((await record(Ana, Ben, 200, benProject, txHash)).code, 200); });
+    await sync();
+    restore();
+    assert.ok(ran, "the project page didn't run in between");
+    assert.strictEqual(await total(benProject), before + 200);
+    assert.strictEqual(await Transaction.countDocuments({ txHash }), 1);
+  });
+  await check("25 rounds of both at once, with a second send to the same project: every send counts once", async () => {
+    const before = await total(benProject);
+    for (let i = 0; i < 25; i++) {
+      const [a, b] = [await transfer(Cal, Ben, 10), await transfer(Dee, Ben, 1)];
+      const results = await Promise.all([record(Cal, Ben, 10, benProject, a), record(Dee, Ben, 1, benProject, b), sync(), record(Cal, Ben, 10, benProject, a)]);
+      assert.ok(results.every((r) => r.code === 200), JSON.stringify(results.map((r) => r.code)));
+    }
+    assert.strictEqual(await total(benProject), before + 25 * 11);
+    await totalsMatch();
+  });
+
+  console.log("\nAPI: 30 students behind one address");
+  await freshCritique();
+  const campus = "203.0.113.7";
+  let requests = 0;
+  const refused = [];
+  let siteRemaining;
+  await check("30 students each invest their full 10,000 in ten sends, browsing throughout, and nobody is blocked", async () => {
+    const projects = Object.fromEntries((await Project.find({ projectNumber: lastProject }).lean()).map((p) => [p.authorWallet, p]));
+    const student = async (me, index) => {
+      const go = async (route, options) => {
+        requests++;
+        const r = await visit(campus, route, options);
+        if (r.code !== 200) refused.push(`${options?.method || "GET"} ${route}: ${r.code} ${JSON.stringify(r.json)}`);
+        if (r.headers["ratelimit-remaining"] && !route.startsWith("/api/critique")) siteRemaining = Math.min(siteRemaining ?? Infinity, Number(r.headers["ratelimit-remaining"]));
+        return r.json;
+      };
+      const send = (route, body) => go(route, { method: "POST", body });
+      const opens = async (...routes) => { for (const route of routes) await go(route); };
+      const w = me.checksum;
+      const pageLoad = ["/api/admin/public/page-visibility", `/api/explorer/balance/${w}`, `/api/profiles/${w}`];
+      const status = `/api/critique/status/${w}`;
+      const projectsPage = [...pageLoad, `/api/projects/${lastProject}`, `/api/projects/${lastProject}/${w}`, `/api/explorer/invested-24h/${w}`, status];
+
+      await opens("/api/admin/public/page-visibility", status); // homepage
+      await opens(...pageLoad, "/api/profiles", ...pageLoad, "/api/posts", "/api/profiles"); // profiles, forum
+      await opens("/api/admin/public/page-visibility", "/api/admin/public/bounties", "/api/projects/leaderboard/top");
+      for (let visitNo = 0; visitNo < 5; visitNo++) { // reopens the project page and looks through the tabs
+        await opens(...projectsPage);
+        for (const n of [1, 2, 3, 4, 5]) await opens(`/api/projects/${n}`, `/api/projects/${n}/${w}`);
+        for (let i = 0; i < 2; i++) {
+          const to = CLASS[(index + 1 + visitNo * 2 + i) % CLASS.length];
+          const holdId = newId();
+          const r = await send("/api/critique/reserve", { holdId, fromWallet: w, toWallet: to.checksum, amount: 1000 });
+          assert.strictEqual(r.status, "ok", JSON.stringify(r));
+          const txHash = await transfer(me, to, 1000);
+          await send("/api/critique/submitted", { holdId, txHash });
+          await opens(status);
+          await send("/api/projects/send-coin", { fromWallet: w, toWallet: to.checksum, amount: 1000, projectId: projects[to.wallet]._id, txHash });
+          await opens(`/api/explorer/balance/${w}`, `/api/projects/${lastProject}`, `/api/explorer/invested-24h/${w}`, status);
+        }
+        await opens("/api/admin/public/page-visibility", "/api/explorer/transactions?limit=50", "/api/explorer/stats");
+      }
+      for (let minute = 0; minute < 15; minute++) await opens(status); // the forms refresh every minute
+    };
+    let running = true;
+    const syncs = (async () => { while (running) { await sync(); await new Promise((r) => setTimeout(r, 1000)); } })();
+    try { await Promise.all(CLASS.map(student)); } finally { running = false; await syncs; }
+    assert.deepStrictEqual(refused.slice(0, 5), [], `${refused.length} requests failed`);
+    for (const p of CLASS) assert.strictEqual((await status(p)).invested, 10000, p.name);
+    await sync();
+    for (const p of CLASS) assert.strictEqual((await status(p)).invested, 10000, `${p.name} after the sync`);
+    await totalsMatch();
+  });
+  await check(`the site limit still has room to spare (${requests} requests made)`, async () => {
+    const { SITE_MAX } = require("../lib/rateLimits");
+    assert.ok(siteRemaining > SITE_MAX / 2, `${siteRemaining} of ${SITE_MAX} left`);
+  });
+  await check("the server tells visitors apart by Railway's X-Real-IP, and ignores what a visitor can send", async () => {
+    const left = async (address, headers) => Number((await visit(address, "/api/profiles", { headers })).headers["ratelimit-remaining"]);
+    const a = await left("198.51.100.1");
+    assert.strictEqual(await left("198.51.100.1"), a - 1, "a second request from the same address");
+    assert.strictEqual(await left("198.51.100.1", { "X-Forwarded-For": "192.0.2.9" }), a - 2, "a forged X-Forwarded-For");
+    assert.strictEqual(await left("198.51.100.2"), a, "another address has its own count");
+    assert.strictEqual(await left("2001:db8:1:2::5"), a);
+    assert.strictEqual(await left("2001:db8:1:2:9:8:7:6"), a - 1, "the same IPv6 network");
+  });
+
+  console.log("\nAPI: the stricter limit on signed routes");
+  const signed = async (address, signer, route = `/api/admin/dashboard/${admin.wallet}`) => {
+    const message = JSON.stringify({ timestamp: Date.now() });
+    return visit(address, `${route}?message=${encodeURIComponent(message)}&signature=${await signer.signMessage(message)}`);
+  };
+  await check("the admin's own accepted requests aren't cut off", async () => {
+    for (let i = 0; i < 120; i++) assert.strictEqual((await signed("198.51.100.10", admin.signer, `/api/admin/whitelist/${admin.wallet}`)).code, 200);
+  });
+  await check("after 100 refused requests an address is shut out of every signed route, and only those", async () => {
+    const address = "198.51.100.20";
+    for (let i = 0; i < 100; i++) assert.strictEqual((await signed(address, Ana.signer)).code, 403, `request ${i + 1}`);
+    assert.strictEqual((await signed(address, Ana.signer)).code, 429);
+    for (const route of ["/api/admin/settings", "/API/Admin/critique/open", "/api/archive/create", "/api/feed/mine", "/api/profiles/archive", `/api/projects/${benProject._id}/rotation`]) {
+      assert.strictEqual((await visit(address, route, { method: "POST", body: {} })).code, 429, route);
+    }
+    assert.strictEqual((await visit(address, `/api/archive/admin/${admin.wallet}/clear-status`)).code, 429);
+    for (const route of ["/api/profiles", "/api/admin/public/page-visibility", "/api/archive", `/api/critique/status/${Ana.wallet}`]) {
+      assert.strictEqual((await visit(address, route)).code, 200, route);
+    }
+    assert.strictEqual((await signed("198.51.100.21", admin.signer)).code, 200, "the admin at another address");
+  });
 }
 
 async function site({ siteDir, Transaction, freshCritique, spend }) {
