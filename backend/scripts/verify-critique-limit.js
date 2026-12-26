@@ -511,6 +511,37 @@ async function classroom({ Project, Transaction }) {
     assert.strictEqual(await total(benProject), before + 25 * 11);
     await totalsMatch();
   });
+  await check("a send recorded while its student's limit is being read counts once, with or without its hash reported", async () => {
+    const Hold = require("../models/InvestmentHold");
+    const { Eli } = P;
+    let expected = 0;
+    for (const [amount, reported] of [[6000, true], [3000, false]]) {
+      const r = await reserve(Eli, Ben, amount, { confirmRepeat: true });
+      assert.strictEqual(r.status, "ok", JSON.stringify(r));
+      const txHash = await transfer(Eli, Ben, amount);
+      const report = () => post("/api/critique/submitted", { holdId: r.id, txHash });
+      if (reported) await report();
+      // Between the read of the holds and the read of the ledger.
+      const find = Hold.find;
+      let ran = false;
+      Hold.find = function (...args) {
+        Hold.find = find;
+        const query = find.apply(this, args);
+        return { lean: async () => {
+          const holds = await query.lean();
+          if (!reported) await report();
+          ran = (await record(Eli, Ben, amount, benProject, txHash)).code === 200;
+          return holds;
+        } };
+      };
+      expected += amount;
+      const during = await status(Eli);
+      Hold.find = find;
+      assert.ok(ran, "nothing was recorded in between");
+      assert.strictEqual(during.invested, expected, reported ? "hash reported" : "hash not reported yet");
+      assert.strictEqual((await status(Eli)).invested, expected);
+    }
+  });
 
   console.log("\nAPI: 30 students behind one address");
   await freshCritique();

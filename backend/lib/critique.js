@@ -65,26 +65,26 @@ const end = (by, at = new Date()) =>
     { new: true }
   ).lean();
 
-// Student-to-student investments belonging to a critique. Grants, bounty payouts
-// and manual adjustments have other types; investments the admin recorded are
-// project_tip and so count.
+// Whether a ledger row is a student-to-student investment belonging to a
+// critique. Grants, bounty payouts and manual adjustments have other types;
+// investments the admin recorded are project_tip and so count.
 //
-// A send made through the site belongs to the critique its hold was made in.
+// A send made through the site belongs to the critique its hold was made in
+// (`here`: that critique's hold hashes, `elsewhere`: other critiques').
 // Everything else goes by time. (Time alone would misplace a send made right as
 // a critique opens: block times are whole seconds, and mining takes a while.)
-async function investmentsDuring(critique) {
-  const [here, elsewhere] = await Promise.all([
-    InvestmentHold.distinct("txHash", { critiqueId: critique._id, txHash: { $ne: null } }),
-    InvestmentHold.distinct("txHash", { critiqueId: { $ne: critique._id }, txHash: { $ne: null } })
-  ]);
-  const timestamp = { $gte: critique.openedAt };
-  if (critique.closedAt) timestamp.$lt = critique.closedAt;
-  return {
-    ...NOT_DUPLICATE,
-    type: "project_tip",
-    toWallet: { $ne: adminWallet() },
-    $or: [{ txHash: { $in: here } }, { timestamp, txHash: { $nin: elsewhere } }]
-  };
+const belongsTo = (critique, here, elsewhere) => (row) =>
+  row.type === "project_tip" && !row.duplicate && row.toWallet !== adminWallet() &&
+  (here.has(row.txHash) || (
+    row.timestamp >= critique.openedAt && !(critique.closedAt && row.timestamp >= critique.closedAt) &&
+    !elsewhere.has(row.txHash)));
+
+// The transactions known from holds: this critique's, and every other's.
+function hashesByCritique(critique, holds) {
+  const here = new Set();
+  const elsewhere = new Set();
+  for (const h of holds) if (h.txHash) (String(h.critiqueId) === String(critique._id) ? here : elsewhere).add(h.txHash);
+  return { here, elsewhere };
 }
 
 // Pairs each hold without a known hash to a transfer that must be the same send:
@@ -103,53 +103,47 @@ function matchTransfers(holds, transfers, claimed) {
   return matches;
 }
 
-// Holds that still count: neither released, nor expired, nor already in the ledger.
-async function activeHolds(critique, wallet) {
-  const holds = await InvestmentHold.find({
-    critiqueId: critique._id,
-    fromWallet: wallet,
-    $or: [{ status: "submitted" }, { status: "pending", createdAt: { $gt: new Date(Date.now() - PENDING_MS) } }]
-  }).lean();
-  if (!holds.length) return [];
-
-  // Includes duplicate-marked rows on purpose: that send is in the ledger, and
-  // the admin has said it doesn't count, so its hold mustn't count either.
-  const rows = await Transaction.find({
-    fromWallet: wallet, txHash: { $type: "string" },
-    $or: [
-      { txHash: { $in: holds.map((h) => h.txHash).filter(Boolean) } },
-      { type: "project_tip", timestamp: { $gte: new Date(critique.openedAt.getTime() - CLOCK_SKEW_MS) } }
-    ]
-  }).select("txHash toWallet amount timestamp").lean();
-  const inLedger = new Set(rows.map((r) => r.txHash));
-  const waiting = holds.filter((h) => !inLedger.has(h.txHash));
-
-  const claimed = await InvestmentHold.distinct("txHash", { fromWallet: wallet, txHash: { $in: [...inLedger] } });
-  const matched = matchTransfers(
-    waiting.filter((h) => !h.txHash),
-    rows.map((r) => ({ txHash: r.txHash, to: r.toWallet, amount: r.amount, timestamp: r.timestamp.getTime() })),
-    claimed
-  );
-  return waiting.filter((h) => !matched.has(h.holdId));
-}
-
 const sum = (rows) => rows.reduce((total, r) => total + r.amount, 0);
 
-// What a student has used of the limit, counting each send once.
+// What a student has used of the limit, counting each send once: as its ledger
+// row if there is one, otherwise as its hold.
+//
+// Holds are read first, then the ledger in a single read. A send recorded
+// between the two is found in the ledger and its hold dropped; reading the
+// ledger twice would let such a send count twice, or not at all.
 async function usage(critique, wallet) {
-  // Holds first: a send recorded between the two reads is then counted twice for
-  // a moment (safe), never missed.
-  const holds = await activeHolds(critique, wallet);
-  const [ledger] = await Transaction.aggregate([
-    { $match: { ...await investmentsDuring(critique), fromWallet: wallet } },
-    { $group: { _id: null, total: { $sum: "$amount" } } }
-  ]);
-  const invested = (ledger?.total || 0) + sum(holds);
+  const holds = await InvestmentHold.find({ fromWallet: wallet }).lean();
+  const { here, elsewhere } = hashesByCritique(critique, holds);
+  const rows = await Transaction.find({
+    fromWallet: wallet,
+    $or: [
+      { txHash: { $in: [...here] } },
+      { type: "project_tip", timestamp: { $gte: new Date(critique.openedAt.getTime() - CLOCK_SKEW_MS) } }
+    ]
+  }).select("txHash toWallet amount type duplicate timestamp").lean();
+
+  // Neither released, nor expired, nor already in the ledger. A row marked as a
+  // duplicate is in the ledger too: the admin has said that send doesn't count,
+  // so its hold mustn't either.
+  const inLedger = new Set(rows.map((r) => r.txHash).filter(Boolean));
+  const waiting = holds.filter((h) =>
+    String(h.critiqueId) === String(critique._id) &&
+    (h.status === "submitted" || (h.status === "pending" && h.createdAt.getTime() > Date.now() - PENDING_MS)) &&
+    !inLedger.has(h.txHash));
+  const matched = matchTransfers(
+    waiting.filter((h) => !h.txHash),
+    rows.filter((r) => r.txHash).map((r) => ({ txHash: r.txHash, to: r.toWallet, amount: r.amount, timestamp: r.timestamp.getTime() })),
+    [...here, ...elsewhere]
+  );
+  for (const txHash of matched.values()) here.add(txHash);
+
+  const active = waiting.filter((h) => !matched.has(h.holdId));
+  const invested = sum(rows.filter(belongsTo(critique, here, elsewhere))) + sum(active);
   return {
     invested,
     remaining: Math.max(0, CRITIQUE_LIMIT - invested),
     // The part of `invested` still waiting for an answer in MetaMask.
-    unconfirmed: sum(holds.filter((h) => !h.txHash))
+    unconfirmed: sum(active.filter((h) => !h.txHash))
   };
 }
 
@@ -266,10 +260,14 @@ async function settleHolds(transfers) {
 // one that crossed it onward. For the admin to look at; nothing is changed.
 async function overLimit() {
   const critiques = await Critique.find().sort({ openedAt: -1 }).lean();
+  if (!critiques.length) return [];
+  const holds = await InvestmentHold.find({ txHash: { $ne: null } }).select("critiqueId txHash").lean();
+  const investments = await Transaction.find({ ...NOT_DUPLICATE, type: "project_tip", fromWallet: { $ne: adminWallet() } })
+    .sort({ timestamp: 1, _id: 1 }).lean();
   const flags = [];
   for (const critique of critiques) {
-    const rows = await Transaction.find({ ...await investmentsDuring(critique), fromWallet: { $ne: adminWallet() } })
-      .sort({ timestamp: 1, _id: 1 }).lean();
+    const { here, elsewhere } = hashesByCritique(critique, holds);
+    const rows = investments.filter(belongsTo(critique, here, elsewhere));
     const byStudent = new Map();
     for (const r of rows) {
       const s = byStudent.get(r.fromWallet) || { total: 0, transactions: [] };
