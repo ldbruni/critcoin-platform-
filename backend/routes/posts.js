@@ -6,6 +6,7 @@ const { body, param, validationResult } = require('express-validator');
 // const rateLimit = require('express-rate-limit');
 const Post = require("../models/Post");
 const Profile = require("../models/Profiles");
+const { requireSignIn, claimsAnother } = require("../lib/session");
 const { isWhitelisted, NOT_WHITELISTED_MESSAGE } = require("../lib/whitelist");
 
 
@@ -14,9 +15,15 @@ const { isWhitelisted, NOT_WHITELISTED_MESSAGE } = require("../lib/whitelist");
 const postLimiter = (req, res, next) => next();
 const voteLimiter = (req, res, next) => next();
 
+// A post as others may see it: the totals, and the viewer's own vote. Who else
+// voted which way is not sent.
+const forViewer = (post, wallet) => {
+  const { votes, ...rest } = post.toObject();
+  return { ...rest, myVote: (wallet && post.votes?.get(wallet)) || null };
+};
+
 // Input validation middleware
 const validatePost = [
-  body('authorWallet').isEthereumAddress().withMessage('Invalid wallet address'),
   body('content')
     .isLength({ min: 1, max: 2000 })
     .withMessage('Content must be 1-2000 characters')
@@ -26,18 +33,19 @@ const validatePost = [
 
 const validateVote = [
   body('postId').isMongoId().withMessage('Invalid post ID'),
-  body('type').isIn(['up', 'down']).withMessage('Vote type must be "up" or "down"'),
-  body('voterWallet').isEthereumAddress().withMessage('Invalid voter wallet address')
+  body('type').isIn(['up', 'down']).withMessage('Vote type must be "up" or "down"')
 ];
 
 // Create a new post
-router.post("/", validatePost, async (req, res) => {
+router.post("/", requireSignIn, validatePost, async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
     return res.status(400).json({ errors: errors.array() });
   }
 
-  const { authorWallet, content } = req.body;
+  if (claimsAnother(req, res, req.body.authorWallet)) return;
+  const { content } = req.body;
+  const authorWallet = req.wallet;
 
   try {
     // Roster membership is the only requirement to post - no CritCoin
@@ -49,7 +57,7 @@ router.post("/", validatePost, async (req, res) => {
 
     // Verify user has a profile (business logic validation)
     const profile = await Profile.findOne({ 
-      wallet: { $eq: authorWallet.toLowerCase() },
+      wallet: { $eq: authorWallet },
       archived: { $ne: true }
     });
     
@@ -58,13 +66,13 @@ router.post("/", validatePost, async (req, res) => {
     }
 
     const post = new Post({ 
-      authorWallet: authorWallet.toLowerCase(),
+      authorWallet,
       content: content.trim()
     });
     
     await post.save();
     console.log(`✅ New post created by ${profile.name} (${authorWallet})`);
-    res.status(201).json(post);
+    res.status(201).json(forViewer(post, req.wallet));
   } catch (err) {
     console.error('Post creation error:', err);
     const isDevelopment = process.env.NODE_ENV === 'development';
@@ -81,7 +89,7 @@ router.get("/", async (req, res) => {
     // Only show non-hidden posts to regular users
     const posts = await Post.find({ hidden: { $ne: true } }).sort({ createdAt: -1 });
     console.log(`📋 Found ${posts.length} posts`);
-    res.json(posts);
+    res.json(posts.map((p) => forViewer(p, req.wallet)));
   } catch (err) {
     console.error("❌ Get posts error:", err);
     const isDevelopment = process.env.NODE_ENV === 'development';
@@ -92,18 +100,20 @@ router.get("/", async (req, res) => {
 });
 
 // Upvote or downvote a post
-router.post("/vote", validateVote, async (req, res) => {
+router.post("/vote", requireSignIn, validateVote, async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
     return res.status(400).json({ errors: errors.array() });
   }
 
-  const { postId, type, voterWallet } = req.body;
+  if (claimsAnother(req, res, req.body.voterWallet)) return;
+  const { postId, type } = req.body;
+  const voterKey = req.wallet;
 
   try {
     // Verify voter has a profile
     const voterProfile = await Profile.findOne({ 
-      wallet: { $eq: voterWallet.toLowerCase() },
+      wallet: { $eq: voterKey },
       archived: { $ne: true }
     });
     
@@ -118,7 +128,6 @@ router.post("/vote", validateVote, async (req, res) => {
       return res.status(403).json({ error: "Cannot vote on hidden post" });
     }
 
-    const voterKey = voterWallet.toLowerCase();
     const existingVote = post.votes.get(voterKey);
     
     if (existingVote === type) {
@@ -144,7 +153,7 @@ router.post("/vote", validateVote, async (req, res) => {
 
     await post.save();
     console.log(`✅ Vote recorded: ${voterProfile.name} ${type}voted post ${postId}`);
-    res.json(post);
+    res.json(forViewer(post, voterKey));
   } catch (err) {
     console.error('Vote error:', err);
     const isDevelopment = process.env.NODE_ENV === 'development';

@@ -125,7 +125,7 @@ The public archive routes must not undo the live feed's guarantee:
   only the count in `stats` is public.
 - `GET /:archiveId/feed` serves the posts through the same author-free
   serializer as the live feed (`toPublicPost` in `backend/lib/feed.js`).
-- `GET /admin/:adminWallet/feed/:archiveId` (admin-signed) returns them with
+- `GET /admin/:adminWallet/feed/:archiveId` (admin only) returns them with
   authorship.
 
 Any new public route that reads `feedPosts` must go through `toPublicPost`.
@@ -162,7 +162,9 @@ projects 2–5.
 | `systemsettings` | Live configuration, not copied. The settings that shaped the semester's pages **are** snapshotted into `pageSettings` (page visibility, prediction open/closed flags, the Feed's run settings, the active critique project), and the chain sync record into `adminRecord.chainSync`. |
 | `critiques` | When each critique opened and ended, for the 10,000 investment limit. The investments themselves are in `transactions`. Cleared by `clear-current`. |
 | `investmentholds` | Short-lived reservations against that limit while a send is in progress. Every real send is already in `transactions`. Cleared by `clear-current`. |
-| `nonces` | Sign-in nonces (empty on `main`; used by the quarantined SIWE work). Transient authentication state, not semester content. |
+| `pendingsends` | Sends the site is waiting to see on the blockchain. Every real one ends up in `transactions`. Cleared by `clear-current`. |
+| `nonces` | One-time codes for signing in. Expire after 10 minutes; not semester content. |
+| `sessions` | Who is signed in (a hash of each token). Expire after 12 hours; not semester content. |
 | `semesterarchives` | The archive container itself. |
 
 ## Added in Fall 2026
@@ -251,7 +253,7 @@ shows why it is blocked (`GET /admin/:wallet/clear-status`). Then it deletes `pr
 `posts`, `comments`, `transactions`, `predictions`, and `feedposts` (their
 Cloudinary images are kept — the archive still points at them). It does **not** delete
 `bounties` or `whitelists` — those are intentionally durable. It also deletes
-`critiques` and `investmentholds` (ending any open critique) and the
+`critiques`, `investmentholds` and `pendingsends` (ending any open critique) and the
 `chainSyncSince` setting, pausing chain auto-sync until the next manual sync,
 and Sync from Chain refuses a start time before the newest archive. Nothing on-chain is
 touched; student wallets keep whatever CritCoin they hold on Sepolia.

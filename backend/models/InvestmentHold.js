@@ -3,7 +3,7 @@ const mongoose = require("mongoose");
 // Part of a student's critique limit set aside for a send that isn't in the
 // ledger yet. NOT a balance row: it never moves CritCoin and nothing but
 // lib/critique.js reads it. The Transaction row still only ever comes from
-// send-coin or the chain sync.
+// the chain (lib/chainSync.js).
 //
 //   pending    MetaMask is open. No hash yet. Stops counting after PENDING_MS.
 //   submitted  Sent to the network. Counts until its transaction is in the ledger.

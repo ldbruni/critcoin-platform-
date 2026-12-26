@@ -7,6 +7,7 @@ import { AddressLink, TxLink } from "../components/ChainLink";
 import RecategorizeDialog from "../components/RecategorizeDialog";
 import { cloudinaryVariant, THUMB } from "../utils/cloudinary";
 import { fetchPageVisibility } from "../utils/pageVisibility";
+import { authorizedFetch, connectAccount, signIn, useSession } from "../utils/session";
 
 // How each per-student row reads during a browser deploy.
 const DEPLOY_STATUS_LABELS = {
@@ -69,8 +70,10 @@ const ADMIN_WALLET = process.env.REACT_APP_ADMIN_WALLET?.toLowerCase() || "0xc69
 export default function Admin() {
   const [wallet, setWallet] = useState(null);
   const [isAdmin, setIsAdmin] = useState(false);
-  const [provider, setProvider] = useState(null);
-  const [signer, setSigner] = useState(null);
+  // Nothing loads until the admin has signed in. After that the page stays up,
+  // so an expired sign-in doesn't lose what was typed.
+  const signedIn = Boolean(useSession().session);
+  const [unlocked, setUnlocked] = useState(false);
   const [activeTab, setActiveTab] = useState("dashboard");
   const [dashboard, setDashboard] = useState({});
   const [profiles, setProfiles] = useState([]);
@@ -150,7 +153,13 @@ export default function Admin() {
   }, []);
 
   useEffect(() => {
-    if (isAdmin) {
+    if (!isAdmin || unlocked) return;
+    if (signedIn) setUnlocked(true);
+    else signIn().catch(() => {}); // the sign-in bar shows what happens
+  }, [isAdmin, signedIn, unlocked]);
+
+  useEffect(() => {
+    if (isAdmin && unlocked) {
       fetchDashboard();
       if (activeTab === "profiles") fetchProfiles();
       if (activeTab === "posts") fetchPosts();
@@ -169,94 +178,29 @@ export default function Admin() {
       if (activeTab === "chainsync") fetchChainSyncStatus();
       if (activeTab === "duplicates") fetchDuplicates();
     }
-  }, [isAdmin, activeTab]);
+  }, [isAdmin, unlocked, activeTab]);
 
   const connectWallet = async () => {
     try {
-      const [addr] = await window.ethereum.request({ method: "eth_requestAccounts" });
-      const provider = new ethers.providers.Web3Provider(window.ethereum);
-      const signer = provider.getSigner();
-      
+      const addr = await connectAccount();
       setWallet(addr);
-      setProvider(provider);
-      setSigner(signer);
       setIsAdmin(addr.toLowerCase() === ADMIN_WALLET);
     } catch (err) {
       console.error("Wallet connect error:", err);
     }
   };
 
-  // Helper function to create signed admin requests
-  const createSignedAdminRequest = async (action, additionalData = {}) => {
-    if (!signer || !wallet) {
-      throw new Error('Wallet not connected');
-    }
-
-    const messageData = {
-      timestamp: Date.now(),
-      action: action,
-      wallet: wallet.toLowerCase(),
-      ...additionalData
-    };
-
-    const message = JSON.stringify(messageData);
-    const signature = await signer.signMessage(message);
-    
-    return { message, signature };
-  };
-
-  // Helper function for signed GET requests
-  const fetchWithSignature = async (url, action) => {
-    try {
-      const { message, signature } = await createSignedAdminRequest(action);
-      const signedUrl = `${url}?message=${encodeURIComponent(message)}&signature=${signature}`;
-      return await fetch(signedUrl);
-    } catch (err) {
-      console.error('Signed request error:', err);
-      // Fallback for development mode
-      if (process.env.NODE_ENV === 'development') {
-        console.warn('Falling back to unsigned request in development mode');
-        return await fetch(url);
-      }
-      throw err;
-    }
-  };
-
-  // Helper function for signed POST requests
-  const postWithSignature = async (url, action, data = {}) => {
-    try {
-      const { message, signature } = await createSignedAdminRequest(action, data);
-      return await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...data,
-          adminWallet: wallet,
-          message,
-          signature
-        })
-      });
-    } catch (err) {
-      console.error('Signed POST request error:', err);
-      // Fallback for development mode
-      if (process.env.NODE_ENV === 'development') {
-        console.warn('Falling back to unsigned POST request in development mode');
-        return await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            ...data,
-            adminWallet: wallet
-          })
-        });
-      }
-      throw err;
-    }
-  };
+  // Requests as the signed-in admin (utils/session.js). One sign-in covers them all.
+  const adminFetch = (url) => authorizedFetch(url);
+  const adminPost = (url, data = {}) => authorizedFetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data)
+  });
 
   const fetchDashboard = async () => {
     try {
-      const res = await fetchWithSignature(`${API.admin}/dashboard/${wallet}`, 'admin_get_dashboard');
+      const res = await adminFetch(`${API.admin}/dashboard/${wallet}`);
       if (res.ok) {
         const data = await res.json();
         setDashboard(data);
@@ -274,7 +218,7 @@ export default function Admin() {
   const fetchProfiles = async () => {
     setLoading(true);
     try {
-      const res = await fetchWithSignature(`${API.admin}/profiles/${wallet}`, 'admin_get_profiles');
+      const res = await adminFetch(`${API.admin}/profiles/${wallet}`);
       if (res.ok) {
         const data = await res.json();
         setProfiles(data);
@@ -294,7 +238,7 @@ export default function Admin() {
   const fetchPosts = async () => {
     setLoading(true);
     try {
-      const res = await fetchWithSignature(`${API.admin}/posts/${wallet}`, 'admin_get_posts');
+      const res = await adminFetch(`${API.admin}/posts/${wallet}`);
       if (res.ok) {
         const data = await res.json();
         setPosts(data);
@@ -314,7 +258,7 @@ export default function Admin() {
   const fetchFeedAdmin = async () => {
     setLoading(true);
     try {
-      const res = await fetchWithSignature(`${API.admin}/feed/${wallet}`, 'admin_get_feed');
+      const res = await adminFetch(`${API.admin}/feed/${wallet}`);
       if (res.ok) {
         const data = await res.json();
         setFeedAdmin(data);
@@ -339,7 +283,7 @@ export default function Admin() {
   const handleSaveFeedSettings = async (e) => {
     e.preventDefault();
     try {
-      const res = await postWithSignature(`${API.admin}/feed/settings`, 'admin_post_feed_settings', feedForm);
+      const res = await adminPost(`${API.admin}/feed/settings`, feedForm);
       if (res.ok) {
         fetchFeedAdmin();
       } else {
@@ -354,7 +298,7 @@ export default function Admin() {
 
   const handleHideFeedPost = async (postId, hide) => {
     try {
-      const res = await postWithSignature(`${API.admin}/feed/hide`, 'admin_post_feed_hide', { postId, hide });
+      const res = await adminPost(`${API.admin}/feed/hide`, { postId, hide });
       if (res.ok) {
         fetchFeedAdmin();
       } else {
@@ -370,7 +314,7 @@ export default function Admin() {
   const fetchBounties = async () => {
     setLoading(true);
     try {
-      const res = await fetchWithSignature(`${API.admin}/bounties/${wallet}`, 'admin_get_bounties');
+      const res = await adminFetch(`${API.admin}/bounties/${wallet}`);
       if (res.ok) {
         const data = await res.json();
         setBounties(data);
@@ -391,7 +335,7 @@ export default function Admin() {
   // bounty payout is still an adminGrant, never an investment.
   const fetchGrants = async () => {
     try {
-      const res = await fetchWithSignature(`${API.admin}/grants/${wallet}`, 'admin_get_grants');
+      const res = await adminFetch(`${API.admin}/grants/${wallet}`);
       const data = await res.json();
       if (!res.ok) return alert(`Admin grants error: ${data.error}`);
       setGrants(data);
@@ -403,7 +347,7 @@ export default function Admin() {
 
   const handleGrantCategory = async (grant, category, bountyId) => {
     try {
-      const res = await postWithSignature(`${API.admin}/grants/category`, 'admin_post_grants_category', {
+      const res = await adminPost(`${API.admin}/grants/category`, {
         transactionId: grant._id,
         category,
         bountyId: category === "bountyPayout" ? bountyId || null : null
@@ -422,7 +366,7 @@ export default function Admin() {
   const fetchProjects = async () => {
     setLoading(true);
     try {
-      const res = await fetchWithSignature(`${API.admin}/projects/${wallet}`, 'admin_get_projects');
+      const res = await adminFetch(`${API.admin}/projects/${wallet}`);
       if (res.ok) {
         const data = await res.json();
         setProjects(data);
@@ -442,7 +386,7 @@ export default function Admin() {
   const fetchSettings = async () => {
     try {
       console.log("Fetching settings for wallet:", wallet);
-      const res = await fetchWithSignature(`${API.admin}/settings/${wallet}`, 'admin_get_settings');
+      const res = await adminFetch(`${API.admin}/settings/${wallet}`);
       if (res.ok) {
         const data = await res.json();
         console.log("Settings fetched:", data);
@@ -461,7 +405,7 @@ export default function Admin() {
   const fetchWhitelist = async () => {
     setLoading(true);
     try {
-      const res = await fetchWithSignature(`${API.admin}/whitelist/${wallet}`, 'admin_get_whitelist');
+      const res = await adminFetch(`${API.admin}/whitelist/${wallet}`);
       if (res.ok) {
         const data = await res.json();
         setWhitelist(data);
@@ -480,7 +424,7 @@ export default function Admin() {
 
   const handleArchiveProfile = async (profileWallet, archive) => {
     try {
-      const res = await postWithSignature(`${API.admin}/profiles/archive`, 'admin_post_profiles_archive', {
+      const res = await adminPost(`${API.admin}/profiles/archive`, {
         wallet: profileWallet,
         archive
       });
@@ -501,7 +445,7 @@ export default function Admin() {
 
   const handleHidePost = async (postId, hide) => {
     try {
-      const res = await postWithSignature(`${API.admin}/posts/hide`, 'admin_post_posts_hide', {
+      const res = await adminPost(`${API.admin}/posts/hide`, {
         postId,
         hide
       });
@@ -523,7 +467,7 @@ export default function Admin() {
 
   const handleArchiveProject = async (projectId, archive) => {
     try {
-      const res = await postWithSignature(`${API.admin}/projects/archive`, 'admin_post_projects_archive', {
+      const res = await adminPost(`${API.admin}/projects/archive`, {
         projectId,
         archive
       });
@@ -547,7 +491,6 @@ export default function Admin() {
     e.preventDefault();
     
     try {
-      const action = editingBounty ? 'admin_post_bounties_update' : 'admin_post_bounties_create';
       const endpoint = editingBounty 
         ? `${API.admin}/bounties/update`
         : `${API.admin}/bounties`;
@@ -562,7 +505,7 @@ export default function Admin() {
         payload.bountyId = editingBounty._id;
       }
 
-      const res = await postWithSignature(endpoint, action, payload);
+      const res = await adminPost(endpoint, payload);
 
       if (res.ok) {
         alert(`Bounty ${editingBounty ? 'updated' : 'created'} successfully`);
@@ -583,7 +526,7 @@ export default function Admin() {
 
   const handleCrossOutBounty = async (bountyId, crossOut) => {
     try {
-      const res = await postWithSignature(`${API.admin}/bounties/cross-out`, 'admin_post_bounties_cross_out', {
+      const res = await adminPost(`${API.admin}/bounties/cross-out`, {
         bountyId,
         crossOut
       });
@@ -608,7 +551,7 @@ export default function Admin() {
     }
 
     try {
-      const res = await postWithSignature(`${API.admin}/bounties/delete`, 'admin_post_bounties_delete', {
+      const res = await adminPost(`${API.admin}/bounties/delete`, {
         bountyId
       });
 
@@ -629,7 +572,7 @@ export default function Admin() {
 
   const handleTogglePrediction = async (projectNum, currentlyEnabled) => {
     try {
-      const res = await postWithSignature(`${API.admin}/settings`, 'admin_post_settings', {
+      const res = await adminPost(`${API.admin}/settings`, {
         key: `predictionEnabled${projectNum}`,
         value: !currentlyEnabled
       });
@@ -657,7 +600,7 @@ export default function Admin() {
 
   const handleTogglePageVisibility = async (page, currentlyVisible) => {
     try {
-      const res = await postWithSignature(`${API.admin}/page-visibility`, 'admin_post_page-visibility', {
+      const res = await adminPost(`${API.admin}/page-visibility`, {
         page,
         visible: !currentlyVisible
       });
@@ -683,7 +626,7 @@ export default function Admin() {
     }
 
     try {
-      const res = await postWithSignature(`${API.admin}/whitelist/add`, 'admin_post_whitelist_add', {
+      const res = await adminPost(`${API.admin}/whitelist/add`, {
         wallet: whitelistForm.wallet,
         label: whitelistForm.label,
         notes: whitelistForm.notes
@@ -710,7 +653,7 @@ export default function Admin() {
     }
 
     try {
-      const res = await postWithSignature(`${API.admin}/whitelist/remove`, 'admin_post_whitelist_remove', {
+      const res = await adminPost(`${API.admin}/whitelist/remove`, {
         wallet: walletToRemove
       });
 
@@ -740,7 +683,7 @@ export default function Admin() {
   // in this session stay unchecked even before Etherscan has indexed them.
   const fetchDeployRoster = async (alreadySent = sentWallets(deployStatus)) => {
     try {
-      const res = await fetchWithSignature(`${API.admin}/deploy/roster/${wallet}`, 'admin_get_deploy_roster');
+      const res = await adminFetch(`${API.admin}/deploy/roster/${wallet}`);
       const data = await res.json();
       if (!res.ok) {
         setDeployMessage({ tone: "negative", text: data.error || "Failed to load the deploy roster" });
@@ -764,7 +707,7 @@ export default function Admin() {
   const fetchBalanceCheck = async () => {
     setBalanceLoading(true);
     try {
-      const res = await fetchWithSignature(`${API.admin}/deploy/balances/${wallet}`, 'admin_get_deploy_balances');
+      const res = await adminFetch(`${API.admin}/deploy/balances/${wallet}`);
       const data = await res.json();
       setBalanceCheck(res.ok ? data : { rows: [], chainAvailable: false, chainError: data.error });
     } catch (err) {
@@ -781,7 +724,7 @@ export default function Admin() {
     if (!window.confirm(`End the Project ${project} critique?\n\nStudents can then send without a limit. Opening it again later starts a new critique, with a fresh ${dashboard.critiqueLimit.toLocaleString()} for everyone.`)) return;
     setCritiqueEnding(true);
     try {
-      const res = await postWithSignature(`${API.admin}/critique/end`, 'admin_post_critique_end');
+      const res = await adminPost(`${API.admin}/critique/end`);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) return alert(`Couldn't end the critique: ${data.error || res.status}`);
       setDashboard((d) => ({ ...d, critique: data.critique, overLimit: data.overLimit }));
@@ -801,7 +744,7 @@ export default function Admin() {
   const syncDeployGrants = async (sent = sentWallets(deployStatus)) => {
     setDeployMessage({ tone: "muted", text: "Importing the transfers from Etherscan…" });
     try {
-      const res = await postWithSignature(`${API.admin}/chain-sync/run`, 'admin_post_chain_sync_run');
+      const res = await adminPost(`${API.admin}/chain-sync/run`);
       const data = await res.json();
       const students = await fetchDeployRoster(sent);
       if (data.overLimit) setDashboard((d) => ({ ...d, overLimit: data.overLimit }));
@@ -875,7 +818,7 @@ export default function Admin() {
       // even if the run is stopped partway.
       if (opening) {
         setDeployMessage({ tone: "muted", text: `Opening the Project ${project} critique…` });
-        const res = await postWithSignature(`${API.admin}/critique/open`, 'admin_post_critique_open', { project });
+        const res = await adminPost(`${API.admin}/critique/open`, { project });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) return stop(`Couldn't open the critique: ${data.error || res.status}. Nothing was sent.`);
         setDashboard((d) => ({ ...d, activeCritique: data.activeCritique, critique: data.critique, overLimit: data.overLimit }));
@@ -1062,7 +1005,7 @@ export default function Admin() {
   const fetchReconcile = async () => {
     setReconcileLoading(true);
     try {
-      const res = await fetchWithSignature(`${API.admin}/reconcile/${wallet}`, 'admin_get_reconcile');
+      const res = await adminFetch(`${API.admin}/reconcile/${wallet}`);
       if (res.ok) {
         setReconcile(await res.json());
       } else {
@@ -1086,7 +1029,7 @@ export default function Admin() {
 
   const fetchDuplicates = async () => {
     try {
-      const res = await fetchWithSignature(`${API.admin}/duplicates/${wallet}`, 'admin_get_duplicates');
+      const res = await adminFetch(`${API.admin}/duplicates/${wallet}`);
       const data = await res.json();
       if (!res.ok) return alert(data.error || "Failed to load suspected duplicates");
       setDuplicatesData(data);
@@ -1103,7 +1046,7 @@ export default function Admin() {
 
   const fetchChainSyncStatus = async () => {
     try {
-      const res = await fetchWithSignature(`${API.admin}/chain-sync/status/${wallet}`, 'admin_get_chain_sync_status');
+      const res = await adminFetch(`${API.admin}/chain-sync/status/${wallet}`);
       if (!res.ok) return;
       const status = await res.json();
       setChainSyncStatus(status);
@@ -1120,14 +1063,11 @@ export default function Admin() {
     setChainSyncLoading(true);
     setChainSyncResult(null);
     try {
-      const { message, signature } = await createSignedAdminRequest('admin_get_chain_sync_preview');
       const params = new URLSearchParams({
         since: new Date(chainSyncForm.since).toISOString(),
-        project: chainSyncForm.project,
-        message,
-        signature
+        project: chainSyncForm.project
       });
-      const data = await (await fetch(`${API.admin}/chain-sync/preview/${wallet}?${params}`)).json();
+      const data = await (await adminFetch(`${API.admin}/chain-sync/preview/${wallet}?${params}`)).json();
       if (data.error) alert(data.error);
       else setChainSyncPreview(data);
     } catch (err) {
@@ -1141,7 +1081,7 @@ export default function Admin() {
   const commitChainSync = async () => {
     setChainSyncLoading(true);
     try {
-      const res = await postWithSignature(`${API.admin}/chain-sync/commit`, 'admin_post_chain_sync_commit', {
+      const res = await adminPost(`${API.admin}/chain-sync/commit`, {
         since: chainSyncPreview.since,
         project: chainSyncPreview.activeProject
       });
@@ -1167,7 +1107,7 @@ export default function Admin() {
     const amount = Number(adjustForm.amount);
     if (!window.confirm(`${amount > 0 ? "Credit" : "Debit"} ${Math.abs(amount)} CritCoin ${amount > 0 ? "to" : "from"} ${adjustForm.wallet}?`)) return;
     try {
-      const res = await postWithSignature(`${API.admin}/ledger/adjust`, 'admin_post_ledger_adjust', {
+      const res = await adminPost(`${API.admin}/ledger/adjust`, {
         wallet: adjustForm.wallet.trim(),
         amount,
         note: adjustForm.note
@@ -1203,7 +1143,7 @@ export default function Admin() {
 
   const fetchClearStatus = async () => {
     try {
-      const res = await fetchWithSignature(`${API.archive}/admin/${wallet}/clear-status`, 'admin_get_archive_clear_status');
+      const res = await adminFetch(`${API.archive}/admin/${wallet}/clear-status`);
       setClearStatus(res.ok ? await res.json() : { ok: false, reason: "Could not check archive status" });
     } catch (err) {
       console.error("Clear status fetch error:", err);
@@ -1213,7 +1153,7 @@ export default function Admin() {
 
   const fetchArchivePreview = async () => {
     try {
-      const res = await fetch(`${API.archive}/preview`);
+      const res = await adminFetch(`${API.archive}/preview`);
       if (res.ok) {
         const data = await res.json();
         setArchivePreview(data);
@@ -1240,7 +1180,7 @@ export default function Admin() {
 
     setArchiveLoading(true);
     try {
-      const res = await postWithSignature(`${API.archive}/create`, 'admin_post_archive_create', {
+      const res = await adminPost(`${API.archive}/create`, {
         name: archiveForm.name,
         description: archiveForm.description,
         duplicatesReviewed,
@@ -1274,7 +1214,7 @@ export default function Admin() {
 
     setArchiveLoading(true);
     try {
-      const res = await postWithSignature(`${API.archive}/clear-current`, 'admin_post_archive_clear', {
+      const res = await adminPost(`${API.archive}/clear-current`, {
         confirmed: true
       });
 
@@ -1302,7 +1242,7 @@ export default function Admin() {
     }
 
     try {
-      const res = await postWithSignature(`${API.archive}/delete`, 'admin_post_archive_delete', {
+      const res = await adminPost(`${API.archive}/delete`, {
         archiveId
       });
 
@@ -1325,7 +1265,7 @@ export default function Admin() {
     if (!editingArchive) return;
 
     try {
-      const res = await postWithSignature(`${API.archive}/update`, 'admin_post_archive_update', {
+      const res = await adminPost(`${API.archive}/update`, {
         archiveId: editingArchive._id,
         name: archiveForm.name,
         description: archiveForm.description
@@ -1369,6 +1309,16 @@ export default function Admin() {
           <p>Expected (lowercase): {ADMIN_WALLET}</p>
         </div>
         <Link to="/">Go to Home</Link>
+      </div>
+    );
+  }
+
+  if (!unlocked) {
+    return (
+      <div style={{ padding: "2rem", textAlign: "center" }}>
+        <h1>🛡️ Admin Panel</h1>
+        <p>Sign in with your wallet to open this page.</p>
+        <button className="artistic-btn" onClick={() => signIn().catch(() => {})}>Sign in</button>
       </div>
     );
   }
@@ -1526,7 +1476,6 @@ export default function Admin() {
               <RecategorizeDialog
                 mode={duplicateDialog.mode}
                 tx={duplicateDialog.tx}
-                adminWallet={wallet}
                 onClose={() => setDuplicateDialog(null)}
                 onDone={() => { setDuplicateDialog(null); fetchDuplicates(); }}
               />

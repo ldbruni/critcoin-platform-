@@ -19,7 +19,7 @@ const alice = ethers.Wallet.createRandom();
 const bob = ethers.Wallet.createRandom();
 const outsider = ethers.Wallet.createRandom();
 process.env.ADMIN_WALLET = admin.address;
-process.env.NODE_ENV = "production"; // exercise real signature checks
+process.env.NODE_ENV = "production";
 
 // Stub Cloudinary's upload stream: record what would be stored, answer like
 // Cloudinary does.
@@ -51,6 +51,7 @@ const Whitelist = require("../models/Whitelist");
 const Profile = require("../models/Profiles");
 const SemesterArchive = require("../models/SemesterArchive");
 const { dayKey } = require("../lib/feed");
+const { createSession, loadSession } = require("../lib/session");
 const { verifyData } = require("../lib/archiveVerify");
 
 let passed = 0;
@@ -63,6 +64,7 @@ async function main() {
   await mongoose.connect(mongod.getUri());
 
   const app = express();
+  app.use(loadSession);
   app.use(express.json());
   app.use("/api/feed", require("../routes/feed"));
   app.use("/api/admin", require("../routes/admin"));
@@ -76,28 +78,20 @@ async function main() {
     return /author/i.test(s) || allWallets.some((w) => s.includes(w)) || s.includes("Alice");
   };
 
-  const adminBody = async () => {
-    const message = JSON.stringify({ timestamp: Date.now() });
-    return { adminWallet: admin.address, message, signature: await admin.signMessage(message) };
-  };
-  const adminQuery = async () => {
-    const message = JSON.stringify({ timestamp: Date.now() });
-    const signature = await admin.signMessage(message);
-    return `message=${encodeURIComponent(encodeURIComponent(message))}&signature=${signature}`;
-  };
-  const postJson = (path, body) => fetch(base + path, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+  // Tokens as a real sign-in hands them out (the sign-in itself is covered by
+  // verify-critique-limit.js, part `access`).
+  const tokens = {};
+  for (const w of [admin, alice, bob, outsider]) tokens[w.address] = (await createSession(w.address)).token;
+  const auth = (wallet) => (wallet ? { Authorization: `Bearer ${tokens[wallet.address]}` } : {});
+  const get = (path, wallet) => fetch(base + path, { headers: auth(wallet) });
+  const postJson = (path, body, wallet) => fetch(base + path, {
+    method: "POST", headers: { "Content-Type": "application/json", ...auth(wallet) }, body: JSON.stringify(body)
   });
   const createPost = async (wallet, text, image) => {
     const form = new FormData();
-    form.append("wallet", wallet.address);
     form.append("text", text);
     if (image) form.append("images", new Blob([image.buffer], { type: "image/jpeg" }), image.name);
-    return fetch(`${base}/api/feed`, { method: "POST", body: form });
-  };
-  const mineAuth = async (signer, wallet = signer.address) => {
-    const message = JSON.stringify({ purpose: "critcoin-feed-mine", wallet: wallet.toLowerCase(), issuedAt: Date.now() });
-    return { wallet, message, signature: await signer.signMessage(message) };
+    return fetch(`${base}/api/feed`, { method: "POST", headers: auth(wallet), body: form });
   };
 
   await Whitelist.create([{ wallet: alice.address.toLowerCase(), addedBy: "test" }, { wallet: bob.address.toLowerCase(), addedBy: "test" }]);
@@ -180,14 +174,15 @@ async function main() {
   });
 
   console.log("Own posts and quota");
-  await check("own-posts requires a signature", async () => {
-    assert.strictEqual((await postJson("/api/feed/mine", { wallet: alice.address })).status, 401);
+  await check("own-posts requires a sign-in", async () => {
+    assert.strictEqual((await fetch(`${base}/api/feed/mine?wallet=${alice.address}`, { headers: { "X-Wallet": alice.address } })).status, 401);
   });
   await check("one student cannot read another's posts", async () => {
-    assert.strictEqual((await postJson("/api/feed/mine", await mineAuth(bob, alice.address))).status, 401);
+    const { posts } = await (await fetch(`${base}/api/feed/mine?wallet=${alice.address}`, { headers: { ...auth(bob), "X-Wallet": alice.address } })).json();
+    assert.deepStrictEqual(posts.map((p) => p.text), ["b2", "b1"]);
   });
   await check("student sees exactly their own posts and today's count", async () => {
-    const res = await postJson("/api/feed/mine", await mineAuth(alice));
+    const res = await get("/api/feed/mine", alice);
     assert.strictEqual(res.status, 200);
     const body = await res.json();
     assert.deepStrictEqual(body.posts.map((p) => p.text), ["a3", "a2", "a1"]);
@@ -197,12 +192,12 @@ async function main() {
   await check("with a run scheduled 3 days ago it is day 4 of 14", async () => {
     const start = dayKey(new Date(Date.now() - 3 * 86400000), "America/New_York");
     const res = await postJson("/api/admin/feed/settings", {
-      runStart: start, runDays: 14, dailyTarget: 10, timeZone: "America/New_York", ...(await adminBody())
-    });
+      runStart: start, runDays: 14, dailyTarget: 10, timeZone: "America/New_York"
+    }, admin);
     assert.strictEqual(res.status, 200);
     // A post from before the run should not count toward it.
     await FeedPost.create({ authorWallet: alice.address.toLowerCase(), text: "old", createdAt: new Date(Date.now() - 10 * 86400000) });
-    const { quota } = await (await postJson("/api/feed/mine", await mineAuth(alice))).json();
+    const { quota } = await (await get("/api/feed/mine", alice)).json();
     assert.deepStrictEqual([quota.today, quota.run, quota.dayOfRun, quota.runDays, quota.dailyTarget], [3, 3, 4, 14, 10]);
     await FeedPost.deleteOne({ text: "old" });
   });
@@ -210,12 +205,12 @@ async function main() {
   console.log("Admin");
   await check("feed settings reject an unknown time zone", async () => {
     const res = await postJson("/api/admin/feed/settings", {
-      runStart: null, runDays: 14, dailyTarget: 10, timeZone: "Mars/Olympus", ...(await adminBody())
-    });
+      runStart: null, runDays: 14, dailyTarget: 10, timeZone: "Mars/Olympus"
+    }, admin);
     assert.strictEqual(res.status, 400);
   });
   await check("admin feed view has full authorship and per-student quota", async () => {
-    const res = await fetch(`${base}/api/admin/feed/${admin.address}?${await adminQuery()}`);
+    const res = await get(`/api/admin/feed/${admin.address}`, admin);
     assert.strictEqual(res.status, 200);
     const body = await res.json();
     const a1 = body.posts.find((p) => p.text === "a1");
@@ -224,12 +219,13 @@ async function main() {
     const bobQuota = body.quotas.find((q) => q.authorWallet === bob.address.toLowerCase());
     assert.strictEqual(bobQuota.today, 2);
   });
-  await check("admin feed view refuses an unsigned request", async () => {
-    assert.strictEqual((await fetch(`${base}/api/admin/feed/${admin.address}`)).status, 403);
+  await check("admin feed view refuses anyone but the admin", async () => {
+    assert.strictEqual((await get(`/api/admin/feed/${admin.address}`)).status, 401);
+    assert.strictEqual((await get(`/api/admin/feed/${admin.address}`, alice)).status, 403);
   });
   await check("hidden post leaves the public feed", async () => {
     const b1 = await FeedPost.findOne({ text: "b1" });
-    const res = await postJson("/api/admin/feed/hide", { postId: b1._id, hide: true, ...(await adminBody()) });
+    const res = await postJson("/api/admin/feed/hide", { postId: b1._id, hide: true }, admin);
     assert.strictEqual(res.status, 200);
     const body = await (await fetch(`${base}/api/feed`)).json();
     assert.deepStrictEqual(body.posts.map((p) => p.text), ["b2", "a3", "a2", "a1"]);
@@ -238,7 +234,7 @@ async function main() {
   console.log("Semester archive");
   let archiveId;
   await check("archive captures feed posts with authorship", async () => {
-    const res = await postJson("/api/archive/create", { name: "Test Semester", ...(await adminBody()) });
+    const res = await postJson("/api/archive/create", { name: "Test Semester" }, admin);
     assert.strictEqual(res.status, 201, await res.clone().text());
     archiveId = (await res.json()).archive._id;
     const doc = await SemesterArchive.findById(archiveId).lean();
@@ -261,12 +257,12 @@ async function main() {
     assert.ok(!leaksAuthor(body.posts), JSON.stringify(body.posts));
   });
   await check("admin archived feed keeps authorship", async () => {
-    const res = await fetch(`${base}/api/archive/admin/${admin.address}/feed/${archiveId}?${await adminQuery()}`);
+    const res = await get(`/api/archive/admin/${admin.address}/feed/${archiveId}`, admin);
     assert.strictEqual(res.status, 200);
     const body = await res.json();
     assert.ok(body.posts.every((p) => p.authorWallet));
   });
-  const clear = async () => postJson("/api/archive/clear-current", { confirmed: true, ...(await adminBody()) });
+  const clear = async () => postJson("/api/archive/clear-current", { confirmed: true }, admin);
   await check("clear-current refuses an archive that hasn't passed verify-archive", async () => {
     const res = await clear();
     assert.strictEqual(res.status, 409);

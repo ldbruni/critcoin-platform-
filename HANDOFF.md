@@ -45,14 +45,14 @@ Full reasoning in [ARCHITECTURE.md](ARCHITECTURE.md) — "Balance authority". Th
 
 ## 2. Authentication & authorization
 
-There are no sessions, no JWTs, no passwords.
+One free signature per person per class; no passwords, JWTs or cookies. Reasoning: [ARCHITECTURE.md](ARCHITECTURE.md), "Signing in".
 
-- **Identity** = the connected MetaMask wallet address. Any wallet may create one profile.
-- **Admin** = wallet address matching `ADMIN_WALLET` (backend) / `REACT_APP_ADMIN_WALLET` (frontend).
-- The frontend admin gate in [frontend/src/App.js](frontend/src/App.js) only hides the nav link — it is cosmetic. Real enforcement is server-side.
-- Server-side, `authenticateAdmin` (POST body) and `authenticateAdminGET` (query string) verify a **signed message** against `ADMIN_WALLET`. Both live at the top of each route file that needs them ([backend/routes/admin.js](backend/routes/admin.js), [backend/routes/archive.js](backend/routes/archive.js)).
-- **Development escape hatch:** when `NODE_ENV !== 'production'`, passing `adminWallet` without a `signature` is accepted with a console warning. Never run production with `NODE_ENV` unset.
-- **Whitelist (class roster)**: membership in the `Whitelist` collection is the **only** requirement to create a profile, post, comment or submit a project — there is no CritCoin balance gate and no toggle. All reads go through [backend/lib/whitelist.js](backend/lib/whitelist.js), which lowercases addresses on both write and read. It gates the *claimed* address; see [ARCHITECTURE.md](ARCHITECTURE.md), "Whitelist admission".
+- **Identity** = the wallet that signed in. `POST /api/auth/nonce` returns a message, MetaMask signs it, and `POST /api/auth/verify` returns a token that lasts 12 hours, sent as `Authorization: Bearer`. [backend/lib/session.js](backend/lib/session.js) turns it into `req.wallet`; routes never read a wallet from the request to decide who is asking.
+- **Guards:** `requireSignIn` (401 `{ signIn: true }` when missing or expired) and `requireAdmin` (403 for anyone but `ADMIN_WALLET`). `claimsAnother` refuses a body that names a different wallet. If the check itself fails: 503. There is **no development bypass**.
+- **Admin** = signed in with `ADMIN_WALLET`. `REACT_APP_ADMIN_WALLET` only decides whether the frontend shows the Admin link.
+- **Frontend:** [frontend/src/utils/session.js](frontend/src/utils/session.js). Use `authorizedFetch` for anything a person does (it asks for a new signature if needed and then repeats the request) and `quietFetch` for background reads (it never prompts). [SignInBar.js](frontend/src/components/SignInBar.js) shows the state on every page. Switching MetaMask accounts signs out and asks the new account.
+- **Signing everyone out:** delete the `sessions` collection's documents. It is never needed for a deploy.
+- **Whitelist (class roster)**: membership in the `Whitelist` collection is the **only** requirement to create a profile, post, comment or submit a project — there is no CritCoin balance gate and no toggle. All reads go through [backend/lib/whitelist.js](backend/lib/whitelist.js), which lowercases addresses on both write and read. It gates the signed-in address; see [ARCHITECTURE.md](ARCHITECTURE.md), "Whitelist admission".
 
 ---
 
@@ -91,13 +91,17 @@ Base: `http://localhost:3001` in dev, `https://critcoin.up.railway.app` in produ
 
 **Health** — `GET /api/health` (declared ahead of the rate limiter so Railway's probe is never throttled)
 
+Every write needs a sign-in (§2) unless it says otherwise.
+
+**Sign-in** — `/api/auth` — `POST /nonce` `{ wallet }` · `POST /verify` `{ nonce, signature }` · `POST /sign-out`
+
 **Profiles** — `/api/profiles`
-`GET /` · `GET /:wallet` · `POST /` (create, multipart) · `POST /update` · `POST /archive` · `GET /photo/:filename`
+`GET /` · `GET /:wallet` · `POST /` (create, multipart) · `POST /update` · `GET /photo/:filename`
 
 **Projects** — `/api/projects`
-`GET /leaderboard/top` · `GET /:projectNumber` · `GET /:projectNumber/:wallet` · `POST /` (submit, multipart) · `POST /:id/rotation` (owner by claimed wallet, or admin signature) · `POST /send-coin` · `GET /image/:filename`
+`GET /leaderboard/top` · `GET /:projectNumber` · `GET /:projectNumber/:wallet` · `POST /` (submit, multipart) · `POST /:id/rotation` (owner or admin) · `GET /image/:filename`
 
-> Route order matters: `/leaderboard/top` is declared before `/:projectNumber` so it isn't swallowed by the param route (fixed in `fab5830`). Same pattern in predictions — `/settings` precedes `/check/:wallet`.
+> Route order matters: `/leaderboard/top` is declared before `/:projectNumber` so it isn't swallowed by the param route (fixed in `fab5830`). Same pattern in predictions — `/settings` and `/mine` come first.
 
 **Posts** — `/api/posts` — `GET /` · `POST /` · `POST /vote`
 
@@ -105,16 +109,16 @@ Base: `http://localhost:3001` in dev, `https://critcoin.up.railway.app` in produ
 `GET /post/:postId` · `POST /` · `POST /:commentId/vote` · `POST /:commentId/unvote` · `DELETE /:commentId`
 
 **Feed** — `/api/feed`
-`GET /?before=<cursor>&limit=N` *(public; no author field of any kind)* · `POST /` (multipart, whitelist-gated) · `POST /mine` *(wallet-signed; the signer's own posts + quota)*
+`GET /?before=<cursor>&limit=N` *(public; no author field of any kind)* · `POST /` (multipart, whitelist-gated) · `GET /mine` *(the signed-in student's own posts + quota)*
 
 **Predictions** — `/api/predictions`
-`GET /settings` · `GET /?project=N` · `GET /check/:wallet?project=N` · `POST /`
+`GET /settings` · `GET /?project=N` · `GET /mine?project=N` · `POST /`
 
 **Critique limit** — `/api/critique` (see §14; declared ahead of the site-wide rate limiter, with its own)
-`GET /status/:wallet` · `POST /reserve` `{ holdId, fromWallet, toWallet, amount, confirmRepeat? }` · `POST /submitted` `{ holdId, txHash }` · `POST /release` `{ holdId }`
+`GET /status` *(the signed-in student's own limit and recent sends)* · `POST /reserve` `{ holdId, toWallet, amount, confirmRepeat? }` · `POST /submitted` `{ holdId?, txHash, toWallet, amount, projectId?, replaces? }` · `POST /release` `{ holdId?, txHash? }`
 
 **Explorer** — `/api/explorer`
-`GET /balance/:wallet` *(the authoritative balance — every balance in the UI comes from here)* · `GET /transactions` · `GET /transaction/:id` · `GET /stats` · `GET /wallet/:address` · `POST /sample-data`
+`GET /balance/:wallet` *(the authoritative balance — every balance in the UI comes from here)* · `GET /transactions` · `GET /transaction/:id` · `GET /stats` · `GET /wallet/:address` · `POST /sample-data` *(admin)*
 
 **Archive** — `/api/archive`
 Public reads: `GET /` · `GET /:archiveId` *(minus `feedPosts`)* · `GET /:archiveId/profiles|projects|leaderboard|forum|explorer|feed` · `GET /:archiveId/projects/:projectNumber`
@@ -140,15 +144,11 @@ Duplicates (see §13): `GET /duplicates/:adminWallet` · `POST /duplicates/previ
 1. Student enters an amount on the Projects page and clicks send.
 2. [frontend/src/utils/critiqueSend.js](frontend/src/utils/critiqueSend.js) checks the critique limit with the server (§14), then builds an ethers v5 `Web3Provider`, gets a signer, and calls `contract.transfer(recipientWallet, amount)`. The homepage form sends through the same function.
 3. MetaMask prompts; the transaction is mined on Sepolia.
-4. The frontend POSTs `{ fromWallet, toWallet, amount, projectId, txHash }` to `/api/projects/send-coin`.
-5. The backend increments `project.totalReceived`, validates the hash against `/^0x[0-9a-f]{64}$/i`, and writes a `Transaction` storing the **real** hash (or `null` if it was missing or malformed — never a fabricated one).
-6. The frontend re-reads the **database** balance.
+4. The frontend reports the hash with `POST /api/critique/submitted` and shows "confirming". Nothing is credited yet; the report is a `PendingSend`.
+5. Every 10 seconds [backend/lib/sends.js](backend/lib/sends.js) looks for the transfer on Etherscan. If sender, recipient, amount and project match, it is recorded through the chain sync's own import, which also raises `project.totalReceived`. If not, the student sees why it wasn't counted. After 30 minutes without a trace it is "missing"; if it does arrive later, the sync still imports it.
+6. The page shows "confirmed" and re-reads the **database** balance and totals.
 
-Resubmitting the same hash is a no-op: the backend returns the existing record rather than crediting `totalReceived` twice.
-
-The homepage records nothing itself. Sends made there, or straight from MetaMask, are picked up by the chain sync (§13); a send made here is recognized by its hash and not imported twice.
-
-⚠️ The in-app balance check uses the ledger, but the transfer is real. A student whose ledger exceeds their chain balance passes the check and then hits `Not enough tokens` from the contract, which shows an explicit message.
+The unique `txHash` makes each transfer count once, whether the page's report or the chain sync (§13) records it first. The homepage form reports its sends the same way; sends straight from MetaMask are found by the sync. The admin's own sends are recorded as `adminGrant`, never as investments.
 
 ---
 
@@ -210,11 +210,11 @@ Ordered roughly by how much trouble they'll cause.
 
 5. **`Dapp.js` still reads `balanceOf`.** It is the original Hardhat boilerplate demo at `/`, kept deliberately as a standalone wallet playground. It is the one documented exception to the database-balance rule — do not treat it as a pattern to copy.
 
-6. **Admin GET auth requires `:adminWallet` in the path.** `authenticateAdminGET` reads `req.params.adminWallet`, so any new admin GET route must include that segment or auth fails. POST routes take it from the body instead.
+6. **The `:adminWallet` segment in admin GET paths is ignored.** It is left over from before sign-ins. `requireAdmin` guards the whole router, and new routes don't need the segment.
 
 7. **The `Emoji` component is unused.** [frontend/src/components/Emoji.js](frontend/src/components/Emoji.js) exists and [EMOJI-REPLACEMENT-EXAMPLE.md](EMOJI-REPLACEMENT-EXAMPLE.md) documents the plan, but the only call site in `FormPage.js` is commented out and the required PNGs were never added.
 
-8. **Rate limits are per visitor address** ([backend/lib/rateLimits.js](backend/lib/rateLimits.js)): 12,000 requests / 15 min for the site, because a class can share one address, and 100 *refused* requests / 15 min on the admin and other signed routes. The address comes from Railway's `X-Real-IP`; `req.ip` is one of Railway's proxies and changes between requests. `/api/health` is exempt, and `/api/critique` counts per wallet.
+8. **Rate limits are per visitor address** ([backend/lib/rateLimits.js](backend/lib/rateLimits.js)): 12,000 requests / 15 min for the site, because a class can share one address, and 100 *refused* requests / 15 min on the admin and sign-in routes. A signed-in person is counted by wallet instead, so a stranger on the class wifi can't use up their requests. The address comes from Railway's `X-Real-IP`; `req.ip` is one of Railway's proxies and changes between requests. `/api/health` is exempt, and `/api/critique` counts per wallet.
 
 9. **Ethers v5, not v6.** `new ethers.providers.Web3Provider(...)`, `token.deployed()`, `deployer.getBalance()`. Upgrading to v6 is a breaking change across `Projects.js`, `Admin.js`, `Dapp.js`, `backend/lib/chain.js`, and `scripts/deploy.js`.
 
@@ -226,9 +226,9 @@ Ordered roughly by how much trouble they'll cause.
 |---|---|
 | Add a page | `frontend/src/App.js` (route + nav), new file in `frontend/src/pages/` |
 | Add an API resource | new file in `backend/routes/`, model in `backend/models/`, mount in `backend/server.js` |
-| Add an admin control | `backend/routes/admin.js` (behind `authenticateAdmin`), tab in `frontend/src/pages/Admin.js` |
+| Add an admin control | `backend/routes/admin.js` (the router is behind `requireAdmin`), tab in `frontend/src/pages/Admin.js` |
 | Add a toggleable setting | write a `SystemSettings` key via `POST /api/admin/settings`, read it where enforced |
-| Make a page hideable from students | add it to `TOGGLEABLE_PAGES` in `backend/lib/pageVisibility.js`, `router.use(requirePageVisible("<id>"))` on its routes, then wrap its route in `gated(...)` and its nav link in `showLink(...)` in `App.js`. Hidden pages refuse students (403, `pageHidden: true`); the admin passes via the claimed `X-Wallet` header. Archive routes ignore it. |
+| Make a page hideable from students | add it to `TOGGLEABLE_PAGES` in `backend/lib/pageVisibility.js`, `router.use(requirePageVisible("<id>"))` on its routes, then wrap its route in `gated(...)` and its nav link in `showLink(...)` in `App.js`. Hidden pages refuse students (403, `pageHidden: true`); the signed-in admin passes. Archive routes ignore it. |
 | Change token behavior | `contracts/Token.sol` → `npx hardhat test` → redeploy → copy ABI/address to `frontend/src/contracts/` and `backend/sepolia.json` |
 | Change what the public feed returns | `toPublicPost` in `backend/lib/feed.js` — an allow-list; never spread a `FeedPost` into a public response. Re-run `node backend/scripts/verify-feed.js` |
 | Include new data in archives | `backend/models/SemesterArchive.js` (sub-schema), `backend/lib/archiveSnapshot.js` (capture), `backend/routes/archive.js` (read routes), `backend/lib/archiveVerify.js` (checks); the viewer is frozen (`frontend/src/archive/`), so new data needs a new design bundle — register it in [ARCHIVE-MANIFEST.md](ARCHIVE-MANIFEST.md) |
@@ -311,10 +311,10 @@ While a critique is open, a student can invest at most **10,000** CritCoin throu
 - **Open:** choose a project on the deploy screen and confirm (§12). A different project ends the open critique first. **End:** *End critique* in the Admin banner. Opening a critique always starts a fresh limit, even for a project whose critique was ended by mistake.
 - **Outside a critique** there is no limit, and the project page shows its 24-hour counter.
 - **Counts:** `project_tip` rows from one student to another, including sends made outside the site and investments the admin recorded, plus sends in progress. A send made through the site belongs to the critique it was started in; anything else goes by its timestamp. **Doesn't count:** `adminGrant`, `manualAdjustment`, rows marked duplicate, anything to or from the admin wallet.
-- **A send in progress** is an `InvestmentHold`: `pending` while MetaMask is open (10 minutes at most), `submitted` once there's a hash (until the ledger has it), `released` if cancelled or failed. If the page was closed early, the chain sync settles it: it matches a missing or replaced hash to the real transfer, and releases one that isn't on chain after 30 minutes. Holds never affect balances.
+- **A send in progress** is an `InvestmentHold`: `pending` while MetaMask is open (10 minutes at most), `submitted` once there's a hash (until the ledger has it), `released` if cancelled or failed. If the page was closed early, the chain sync settles it: it matches a missing or replaced hash to the real transfer, and releases one that isn't on chain after 30 minutes. Holds never affect balances, and only the signed-in sender can make or end their own.
 - **The same amount to the same person within 5 minutes** asks for confirmation, during a critique only.
 - **If the check fails, MetaMask doesn't open.** The admin wallet skips the check.
 - **Over the limit:** the chain can't enforce this, so a transfer sent straight from MetaMask is imported as usual. The Admin page then lists the student, the amount over and the transaction, and changes nothing. The list covers every critique this semester and clears if the send is marked as a duplicate.
 - **The sync must be on** (§13, confirmed once per semester) for sends made outside the site to count. The banner warns if it's off during a critique.
 
-Check it with `node backend/scripts/verify-critique-limit.js`: the real server, an in-memory MongoDB, the real contract on a local chain, and Chrome at phone width with a scripted MetaMask. It touches no real database or network.
+Check it with `node backend/scripts/verify-critique-limit.js`: the real server, an in-memory MongoDB, the real contract on a local chain, and Chrome at phone width with a scripted MetaMask. It touches no real database or network. `--part access` checks who may do what on every route and that only real transfers count ([verify-sign-in.parts.js](backend/scripts/verify-sign-in.parts.js)); `--part phone` checks signing in and investing at phone width.

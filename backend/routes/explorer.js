@@ -1,6 +1,7 @@
 // backend/routes/explorer.js
 const express = require("express");
 const router = express.Router();
+const { requireAdmin } = require("../lib/session");
 const Transaction = require("../models/Transaction");
 const { NON_INVESTMENT_TYPES, NOT_DUPLICATE } = require("../models/Transaction");
 const Profile = require("../models/Profiles");
@@ -308,7 +309,7 @@ router.get("/wallet/:address", async (req, res) => {
 });
 
 // POST create sample transactions (development only)
-router.post("/sample-data", async (req, res) => {
+router.post("/sample-data", requireAdmin, async (req, res) => {
   if (process.env.NODE_ENV === 'production') {
     return res.status(403).send("Sample data creation not allowed in production");
   }

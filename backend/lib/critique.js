@@ -18,6 +18,7 @@
 const Critique = require("../models/Critique");
 const InvestmentHold = require("../models/InvestmentHold");
 const Transaction = require("../models/Transaction");
+const PendingSend = require("../models/PendingSend");
 const Profile = require("../models/Profiles");
 const { isWhitelisted } = require("./whitelist");
 const { NOT_DUPLICATE, REAL_TX_HASH } = Transaction;
@@ -147,7 +148,13 @@ async function usage(critique, wallet) {
   };
 }
 
-// What the send forms show.
+// What anyone may know: whether a critique is open.
+async function openStatus() {
+  const critique = await getOpen();
+  return critique ? { open: true, project: critique.projectNumber } : { open: false };
+}
+
+// What a student's own send forms show.
 async function statusFor(wallet) {
   const critique = await getOpen();
   if (!critique) return { open: false };
@@ -212,16 +219,16 @@ async function reserve({ holdId, fromWallet, toWallet, amount, confirmRepeat }) 
 
 // Accepted in any state: an expired hold whose MetaMask prompt was confirmed
 // late is a real send and has to count again. Also called with a new hash after
-// a "Speed up".
-const submitted = (holdId, txHash) =>
+// a "Speed up". Only the student who made a hold can change it.
+const submitted = (holdId, txHash, fromWallet) =>
   InvestmentHold.findOneAndUpdate(
-    { holdId },
+    { holdId, fromWallet },
     { status: "submitted", txHash: txHash.toLowerCase(), submittedAt: new Date() },
     { new: true }
   ).lean();
 
-const release = (holdId) =>
-  InvestmentHold.findOneAndUpdate({ holdId }, { status: "released" }, { new: true }).lean();
+const release = (holdId, fromWallet) =>
+  InvestmentHold.findOneAndUpdate({ holdId, fromWallet }, { status: "released" }, { new: true }).lean();
 
 // Called by the chain sync with every transfer on chain. Follows up holds whose
 // page was closed too early: one that never reported its hash, or whose
@@ -311,10 +318,11 @@ async function adminSummary() {
 // With the semester (POST /api/archive/clear-current).
 async function clearAll() {
   await InvestmentHold.deleteMany({});
+  await PendingSend.deleteMany({});
   await Critique.deleteMany({});
 }
 
 module.exports = {
   CRITIQUE_LIMIT, PENDING_MS, DROPPED_MS, REPEAT_MS, REAL_TX_HASH,
-  open, end, statusFor, reserve, submitted, release, settleHolds, overLimit, adminSummary, clearAll
+  open, end, openStatus, statusFor, reserve, submitted, release, settleHolds, overLimit, adminSummary, clearAll
 };

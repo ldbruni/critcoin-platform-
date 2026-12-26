@@ -3,7 +3,22 @@ const express = require("express");
 const router = express.Router();
 const Comment = require("../models/Comment");
 const Profile = require("../models/Profiles");
+const { requireSignIn, claimsAnother } = require("../lib/session");
 const { isWhitelisted, NOT_WHITELISTED_MESSAGE } = require("../lib/whitelist");
+
+// A comment as others may see it: the totals, and the viewer's own vote. Who
+// else voted which way is not sent.
+const forViewer = (comment, wallet) => ({
+  ...comment.toObject(),
+  upvotes: comment.upvotes.length,
+  downvotes: comment.downvotes.length,
+  myVote: !wallet ? null : comment.upvotes.includes(wallet) ? "up" : comment.downvotes.includes(wallet) ? "down" : null,
+  netVotes: comment.upvotes.length - comment.downvotes.length
+});
+
+// Voting takes an active profile, as on posts.
+const canVote = (wallet) => Profile.exists({ wallet, archived: { $ne: true } });
+const NO_PROFILE = "Must have an active profile to vote";
 
 // GET all comments for a post
 router.get("/post/:postId", async (req, res) => {
@@ -28,10 +43,9 @@ router.get("/post/:postId", async (req, res) => {
         (walletAddress ? `${walletAddress.slice(0, 6)}...${walletAddress.slice(-4)}` : "Unknown");
 
       return {
-        ...comment.toObject(),
+        ...forViewer(comment, req.wallet),
         authorName: displayName,
-        authorPhoto: profile?.photo,
-        netVotes: comment.upvotes.length - comment.downvotes.length
+        authorPhoto: profile?.photo
       };
     });
 
@@ -43,11 +57,13 @@ router.get("/post/:postId", async (req, res) => {
 });
 
 // POST create a new comment
-router.post("/", async (req, res) => {
-  const { postId, authorWallet, text, parentCommentId } = req.body;
+router.post("/", requireSignIn, async (req, res) => {
+  if (claimsAnother(req, res, req.body.authorWallet)) return;
+  const { postId, text, parentCommentId } = req.body;
+  const authorWallet = req.wallet;
 
-  if (!postId || !authorWallet || !text) {
-    return res.status(400).send("postId, authorWallet, and text are required");
+  if (!postId || !text || typeof text !== "string") {
+    return res.status(400).send("postId and text are required");
   }
 
   if (text.length > 1000) {
@@ -62,7 +78,7 @@ router.post("/", async (req, res) => {
 
     const comment = new Comment({
       postId,
-      authorWallet: authorWallet.toLowerCase(),
+      authorWallet,
       text,
       parentCommentId: parentCommentId || null,
       upvotes: [],
@@ -73,7 +89,7 @@ router.post("/", async (req, res) => {
 
     // Return enriched comment
     const profile = await Profile.findOne({
-      wallet: authorWallet.toLowerCase(),
+      wallet: authorWallet,
       archived: { $ne: true }
     });
 
@@ -81,10 +97,9 @@ router.post("/", async (req, res) => {
       `${authorWallet.slice(0, 6)}...${authorWallet.slice(-4)}`;
 
     res.json({
-      ...comment.toObject(),
+      ...forViewer(comment, authorWallet),
       authorName: displayName,
-      authorPhoto: profile?.photo,
-      netVotes: 0
+      authorPhoto: profile?.photo
     });
   } catch (err) {
     console.error("Failed to create comment:", err);
@@ -93,25 +108,23 @@ router.post("/", async (req, res) => {
 });
 
 // POST upvote/downvote a comment
-router.post("/:commentId/vote", async (req, res) => {
+router.post("/:commentId/vote", requireSignIn, async (req, res) => {
   const { commentId } = req.params;
-  const { wallet, voteType } = req.body; // voteType: 'upvote' or 'downvote'
-
-  if (!wallet || !voteType) {
-    return res.status(400).send("wallet and voteType are required");
-  }
+  if (claimsAnother(req, res, req.body.wallet)) return;
+  const { voteType } = req.body; // 'upvote' or 'downvote'
 
   if (voteType !== "upvote" && voteType !== "downvote") {
     return res.status(400).send("voteType must be 'upvote' or 'downvote'");
   }
 
   try {
+    if (!(await canVote(req.wallet))) return res.status(403).send(NO_PROFILE);
     const comment = await Comment.findById(commentId);
     if (!comment) {
       return res.status(404).send("Comment not found");
     }
 
-    const walletLower = wallet.toLowerCase();
+    const walletLower = req.wallet;
 
     // Remove from both arrays first (in case switching vote)
     comment.upvotes = comment.upvotes.filter(w => w !== walletLower);
@@ -138,21 +151,18 @@ router.post("/:commentId/vote", async (req, res) => {
 });
 
 // POST remove vote from a comment
-router.post("/:commentId/unvote", async (req, res) => {
+router.post("/:commentId/unvote", requireSignIn, async (req, res) => {
   const { commentId } = req.params;
-  const { wallet } = req.body;
-
-  if (!wallet) {
-    return res.status(400).send("wallet is required");
-  }
+  if (claimsAnother(req, res, req.body.wallet)) return;
 
   try {
+    if (!(await canVote(req.wallet))) return res.status(403).send(NO_PROFILE);
     const comment = await Comment.findById(commentId);
     if (!comment) {
       return res.status(404).send("Comment not found");
     }
 
-    const walletLower = wallet.toLowerCase();
+    const walletLower = req.wallet;
 
     // Remove from both arrays
     comment.upvotes = comment.upvotes.filter(w => w !== walletLower);
@@ -172,13 +182,9 @@ router.post("/:commentId/unvote", async (req, res) => {
 });
 
 // DELETE a comment (mark as archived)
-router.delete("/:commentId", async (req, res) => {
+router.delete("/:commentId", requireSignIn, async (req, res) => {
   const { commentId } = req.params;
-  const { wallet } = req.body;
-
-  if (!wallet) {
-    return res.status(400).send("wallet is required");
-  }
+  if (claimsAnother(req, res, req.body.wallet)) return;
 
   try {
     const comment = await Comment.findById(commentId);
@@ -187,7 +193,7 @@ router.delete("/:commentId", async (req, res) => {
     }
 
     // Only author can delete
-    if (comment.authorWallet.toLowerCase() !== wallet.toLowerCase()) {
+    if (comment.authorWallet.toLowerCase() !== req.wallet) {
       return res.status(403).send("Only comment author can delete");
     }
 

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { fetchBalance } from "../utils/balance";
-import { viewerHeaders } from "../utils/pageVisibility";
+import { authorizedFetch, connectAccount, quietFetch, sessionHeaders, SignInStopped, useSession } from "../utils/session";
 
 const API = {
   predictions: process.env.REACT_APP_API_URL
@@ -29,15 +29,16 @@ export default function Prediction() {
   );
   const [loading, setLoading] = useState(true);
 
+  const token = useSession().session?.token;
   useEffect(() => {
     fetchAllData();
-  }, []);
+  }, [token]);
 
   useEffect(() => {
-    if (wallet) {
+    if (wallet && token) {
       checkUserPredictions();
     }
-  }, [wallet]);
+  }, [wallet, token]);
 
   const fetchAllData = async () => {
     try {
@@ -46,8 +47,8 @@ export default function Prediction() {
       // all it takes for its round to load here.
       const [profilesRes, settingsRes, ...predictionRes] = await Promise.all([
         fetch(API.profiles),
-        fetch(`${API.predictions}/settings`, { headers: viewerHeaders() }),
-        ...PROJECTS.map(p => fetch(`${API.predictions}?project=${p}`, { headers: viewerHeaders() }))
+        fetch(`${API.predictions}/settings`, { headers: sessionHeaders() }),
+        ...PROJECTS.map(p => fetch(`${API.predictions}?project=${p}`, { headers: sessionHeaders() }))
       ]);
 
       if (profilesRes.ok) setAllProfiles(await profilesRes.json());
@@ -75,12 +76,12 @@ export default function Prediction() {
     try {
       const results = await Promise.all(
         PROJECTS.map(p =>
-          fetch(`${API.predictions}/check/${wallet}?project=${p}`, { headers: viewerHeaders() }).then(r => r.json())
+          quietFetch(`${API.predictions}/mine?project=${p}`).then(r => r?.json())
         )
       );
       const map = {};
       PROJECTS.forEach((p, i) => {
-        map[p] = results[i].hasPrediction ? results[i].prediction : null;
+        map[p] = results[i]?.hasPrediction ? results[i].prediction : null;
       });
       setUserPredictions(map);
     } catch (err) {
@@ -88,9 +89,9 @@ export default function Prediction() {
     }
   };
 
-  const connectWallet = async () => {
+  const connectWallet = async (event) => {
     try {
-      const [addr] = await window.ethereum.request({ method: "eth_requestAccounts" });
+      const addr = await connectAccount(event);
       setWallet(addr);
 
       // Balance comes from the database ledger, not the chain.
@@ -126,9 +127,9 @@ export default function Prediction() {
     setSubmitting(prev => ({ ...prev, [projectNum]: true }));
 
     try {
-      const res = await fetch(API.predictions, {
+      const res = await authorizedFetch(API.predictions, {
         method: "POST",
-        headers: viewerHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           predictorWallet: wallet,
           predictedWallet: selectedWallet,
@@ -146,6 +147,7 @@ export default function Prediction() {
         alert("Failed to submit: " + (error.error || "Unknown error"));
       }
     } catch (err) {
+      if (err instanceof SignInStopped) return; // the sign-in bar says why
       console.error("Prediction submission error:", err);
       alert("Network error. Please try again.");
     } finally {

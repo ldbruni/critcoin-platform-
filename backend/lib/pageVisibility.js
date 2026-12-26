@@ -6,6 +6,7 @@
 // { <page>: boolean }. A page missing from the stored value is visible.
 
 const SystemSettings = require("../models/SystemSettings");
+const { isAdmin } = require("./session");
 
 // Every toggleable page, id -> label. Adding a page is one line here (plus
 // gating its route and nav link on the frontend).
@@ -41,18 +42,14 @@ async function setPageVisible(page, visible, adminWallet) {
 }
 
 // Middleware for a page's student-facing API. When the page is hidden, only
-// the admin gets through. The admin is recognised by the claimed wallet in
-// the X-Wallet header - the same claimed-address limit as every student route
-// on main (see CLAUDE.md, "Access control").
+// the signed-in admin gets through.
 function requirePageVisible(page) {
   return async (req, res, next) => {
     try {
       const visibility = await getPageVisibility();
       if (visibility[page]) return next();
 
-      const claimed = String(req.get("X-Wallet") || "").toLowerCase();
-      const admin = process.env.ADMIN_WALLET?.toLowerCase();
-      if (admin && claimed === admin) return next();
+      if (isAdmin(req)) return next();
 
       res.status(403).json({ error: HIDDEN_MESSAGE, pageHidden: true, page });
     } catch (err) {

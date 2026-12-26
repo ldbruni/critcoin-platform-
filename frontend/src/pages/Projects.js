@@ -1,11 +1,11 @@
 // src/pages/Projects.js
 // Build: 2025-10-27-05:30 - Changed description to Materials
 import React, { useEffect, useState } from "react";
-import { ethers } from "ethers";
 import { Link } from "react-router-dom";
 import { fetchBalance } from "../utils/balance";
 import { projectImageUrl, isCloudinaryUrl } from "../utils/cloudinary";
-import { CritiqueAllowance, CritiqueSendMessage, useCritiqueSend } from "../components/CritiqueLimit";
+import { CritiqueAllowance, CritiqueSendMessage, SendProgress, useCritiqueSend } from "../components/CritiqueLimit";
+import { authorizedFetch, connectAccount, SignInStopped } from "../utils/session";
 
 const API = {
   profiles: process.env.REACT_APP_API_URL ? `${process.env.REACT_APP_API_URL}/api/profiles` : "http://localhost:3001/api/profiles",
@@ -83,9 +83,17 @@ export default function Projects() {
     }
   }, [activeProject, wallet]);
 
-  const connectWallet = async () => {
+  // A send was confirmed: the project's total and your balance have changed.
+  useEffect(() => {
+    if (!critiqueLimit.confirmedKey) return;
+    fetchProjects();
+    fetchInvested24h();
+    fetchBalance(wallet).then(setBalance);
+  }, [critiqueLimit.confirmedKey]);
+
+  const connectWallet = async (event) => {
     try {
-      const [addr] = await window.ethereum.request({ method: "eth_requestAccounts" });
+      const addr = await connectAccount(event);
       setWallet(addr);
 
       // Balance comes from the database ledger, not the chain.
@@ -208,7 +216,7 @@ export default function Projects() {
         return;
       }
 
-      const res = await fetch(API.projects, {
+      const res = await authorizedFetch(API.projects, {
         method: "POST",
         body: formData
       });
@@ -224,6 +232,7 @@ export default function Projects() {
         alert("Submission failed: " + errorText);
       }
     } catch (err) {
+      if (err instanceof SignInStopped) return; // the sign-in bar says why
       console.error("Submission error:", err);
       alert("Error submitting project. Check console.");
     }
@@ -233,9 +242,7 @@ export default function Projects() {
   const canRotate = (project) =>
     Boolean(wallet) && (isAdmin || project.authorWallet?.toLowerCase() === wallet.toLowerCase());
 
-  // Turn the image 90° clockwise: update the screen at once, then save. The
-  // owner is identified by wallet; the admin rotating someone else's image
-  // signs a message for the existing admin check.
+  // Turn the image 90° clockwise: update the screen at once, then save.
   const handleRotate = async (project) => {
     const previous = Number(project.rotation) || 0;
     const rotation = (previous + 90) % 360;
@@ -246,28 +253,27 @@ export default function Projects() {
     apply(rotation);
 
     try {
-      const body = { wallet, rotation };
-      if (project.authorWallet.toLowerCase() !== wallet.toLowerCase()) {
-        const signer = new ethers.providers.Web3Provider(window.ethereum).getSigner();
-        const message = JSON.stringify({ timestamp: Date.now(), action: "admin_post_/id/rotation", wallet: wallet.toLowerCase() });
-        Object.assign(body, { adminWallet: wallet, message, signature: await signer.signMessage(message) });
-      }
-
-      const res = await fetch(`${API.projects}/${project._id}/rotation`, {
+      const res = await authorizedFetch(`${API.projects}/${project._id}/rotation`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body)
+        body: JSON.stringify({ wallet, rotation })
       });
       if (!res.ok) throw new Error(await res.text());
     } catch (err) {
-      console.error("Rotate error:", err);
       apply(previous);
-      if (err.code !== 4001) alert(`Couldn't save the rotation: ${err.message || "Unknown error"}`);
+      if (err instanceof SignInStopped) return; // the sign-in bar says why
+      console.error("Rotate error:", err);
+      alert(`Couldn't save the rotation: ${err.message || "Unknown error"}`);
     }
   };
 
-  const handleSendCoin = async (projectId, recipientWallet) => {
-    const amount = sendAmounts[projectId] || "";
+  const handleSendCoin = async (project) => {
+    const amount = sendAmounts[project._id] || "";
+
+    if (!profile && !isAdmin) {
+      alert("Create a profile before investing, so your investment can be counted.");
+      return;
+    }
 
     if (!wallet || !amount || Number(amount) <= 0) {
       alert("Please enter a valid amount");
@@ -279,60 +285,28 @@ export default function Projects() {
       return;
     }
 
-    if (recipientWallet.toLowerCase() === wallet.toLowerCase()) {
+    if (project.authorWallet.toLowerCase() === wallet.toLowerCase()) {
       alert("You cannot send CritCoin to yourself");
       return;
     }
 
     try {
-      // A real blockchain transfer. Checks the critique limit before MetaMask
-      // opens, and resolves once the transaction is mined.
-      const txHash = await critiqueLimit.send(projectId, {
-        to: recipientWallet,
+      // A real blockchain transfer. Checks the sign-in and the critique limit
+      // before MetaMask opens. Once it's sent, the form shows it as confirming
+      // until the server has found it on the blockchain (SendProgress).
+      await critiqueLimit.send(project._id, {
+        to: project.authorWallet,
+        toName: project.authorName,
         amount,
-        onSubmitted: () => alert("Transaction submitted! Waiting for confirmation...")
+        projectId: project._id,
+        onSubmitted: () => setSendAmounts(prev => ({ ...prev, [project._id]: "" }))
       });
-      if (!txHash) return; // stopped; the form says why
-
-      // Record transaction in backend
-      const res = await fetch(`${API.projects}/send-coin`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          fromWallet: wallet,
-          toWallet: recipientWallet,
-          amount: Number(amount),
-          projectId,
-          txHash
-        })
-      });
-
-      if (res.ok) {
-        alert(`Successfully sent ${amount} CritCoin!\nTransaction: ${txHash}`);
-
-        // Re-read the ledger balance now that the tip is recorded.
-        setBalance(await fetchBalance(wallet));
-
-        // Clear input and refresh projects
-        setSendAmounts(prev => ({ ...prev, [projectId]: "" }));
-        fetchProjects();
-        fetchInvested24h();
-      } else {
-        const errorText = await res.text();
-        alert("Blockchain transfer succeeded but backend update failed: " + errorText);
-
-        // Still update balance and clear input
-        setBalance(await fetchBalance(wallet));
-        setSendAmounts(prev => ({ ...prev, [projectId]: "" }));
-        fetchProjects();
-        fetchInvested24h();
-      }
     } catch (err) {
       console.error("Send coin error:", err);
       if (err.code === 4001 || err.cancelled) {
         alert("Transaction cancelled by user");
       } else if (err.submittedHash) {
-        alert("Your transfer was sent, but isn't confirmed yet. Don't send it again. It will appear in the Explorer once it goes through.");
+        return; // it was sent; the form shows it as confirming
       } else if (err.message?.includes("Not enough tokens")) {
         // The displayed balance is the ledger's, but the tip is a real on-chain
         // transfer. If the wallet holds fewer tokens on Sepolia than the ledger
@@ -582,7 +556,7 @@ export default function Projects() {
                       />
                       <button
                         className="artistic-btn btn-coin"
-                        onClick={() => handleSendCoin(project._id, project.authorWallet)}
+                        onClick={() => handleSendCoin(project)}
                         disabled={Boolean(critiqueLimit.sending)}
                         style={{ padding: "0.5rem 1rem" }}
                       >
@@ -592,8 +566,9 @@ export default function Projects() {
                         limit={critiqueLimit}
                         formId={project._id}
                         recipient={project.authorName}
-                        onRetry={() => handleSendCoin(project._id, project.authorWallet)}
+                        onRetry={() => handleSendCoin(project)}
                       />
+                      <SendProgress limit={critiqueLimit} projectId={project._id} />
                     </div>
                   )}
                 </div>

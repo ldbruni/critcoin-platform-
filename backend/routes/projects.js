@@ -3,11 +3,9 @@ const express = require("express");
 const router = express.Router();
 const Project = require("../models/Project");
 const Profile = require("../models/Profiles");
-const Transaction = require("../models/Transaction");
-const { REAL_TX_HASH } = require("../models/Transaction");
 const { isWhitelisted, NOT_WHITELISTED_MESSAGE } = require("../lib/whitelist");
 const { uploadImage } = require("../lib/images");
-const { authenticateAdmin } = require("./admin");
+const { requireSignIn, isAdmin, claimsAnother } = require("../lib/session");
 const multer = require("multer");
 const path = require("path");
 const fs = require("fs");
@@ -142,11 +140,13 @@ router.get("/:projectNumber/:wallet", async (req, res) => {
 });
 
 // POST create or update project submission
-router.post("/", upload.single('image'), async (req, res) => {
-  const { wallet, projectNumber, title, description } = req.body;
+router.post("/", requireSignIn, upload.single('image'), async (req, res) => {
+  if (claimsAnother(req, res, req.body.wallet)) return;
+  const { projectNumber, title, description } = req.body;
+  const { wallet } = req;
   const projNum = parseInt(projectNumber);
 
-  if (!wallet || !projNum || !title || !req.file) {
+  if (!projNum || !title || !req.file) {
     return res.status(400).send("Missing required fields");
   }
 
@@ -213,12 +213,11 @@ router.post("/", upload.single('image'), async (req, res) => {
   }
 });
 
-// POST set a project image's display rotation
-// The owner is checked the same way as a submission edit (claimed wallet +
-// roster); anyone else must pass the admin signed-message check.
+// POST set a project image's display rotation: its author (still on the roster)
+// or the admin.
 const ROTATIONS = [0, 90, 180, 270];
 
-router.post("/:id/rotation", async (req, res, next) => {
+router.post("/:id/rotation", requireSignIn, async (req, res, next) => {
   const rotation = Number(req.body.rotation);
   if (!ROTATIONS.includes(rotation)) {
     return res.status(400).send("Rotation must be 0, 90, 180 or 270");
@@ -229,14 +228,13 @@ router.post("/:id/rotation", async (req, res, next) => {
     if (!project) return res.status(404).send("Project not found");
     req.project = project;
 
-    const wallet = (req.body.wallet || "").toLowerCase();
-    if (wallet && wallet === project.authorWallet.toLowerCase()) {
-      if (!(await isWhitelisted(wallet))) {
-        return res.status(403).send(NOT_WHITELISTED_MESSAGE);
-      }
-      return next();
+    if (isAdmin(req)) return next();
+    if (claimsAnother(req, res, req.body.wallet)) return;
+    if (req.wallet !== project.authorWallet.toLowerCase()) {
+      return res.status(403).send("Only the project's author can rotate its image");
     }
-    return authenticateAdmin(req, res, next);
+    if (!(await isWhitelisted(req.wallet))) return res.status(403).send(NOT_WHITELISTED_MESSAGE);
+    next();
   } catch (err) {
     console.error("Rotation lookup error:", err);
     res.status(500).send("Database error");
@@ -249,82 +247,6 @@ router.post("/:id/rotation", async (req, res, next) => {
   } catch (err) {
     console.error("Rotation save error:", err);
     res.status(500).send("Database error");
-  }
-});
-
-// POST send CritCoin to project author
-router.post("/send-coin", async (req, res) => {
-  const { fromWallet, toWallet, amount, projectId, txHash } = req.body;
-
-  if (!fromWallet || !toWallet || !amount || !projectId) {
-    return res.status(400).send("Missing required fields");
-  }
-
-  // Record the real on-chain hash when the frontend supplies a well-formed one.
-  // Anything else is stored as null - never fabricate a hash. A null here means
-  // the tip has no verifiable on-chain record, which /api/admin/reconcile counts
-  // as a drift signal.
-  const realTxHash = REAL_TX_HASH.test(txHash || "") ? txHash.toLowerCase() : null;
-  if (!realTxHash) {
-    console.warn(`⚠️ Tip recorded without a usable txHash (received: ${txHash ?? "none"})`);
-  }
-
-  try {
-    // Find the project to update total received
-    const project = await Project.findById(projectId);
-    if (!project) {
-      return res.status(404).send("Project not found");
-    }
-
-    // The on-chain transfer already happened in the browser before this call.
-    // If we've seen this hash before the tip is already recorded, so return the
-    // existing state rather than crediting the project twice.
-    if (realTxHash) {
-      const existing = await Transaction.findOne({ txHash: realTxHash });
-      if (existing) {
-        return res.json({
-          message: "CritCoin tip already recorded",
-          totalReceived: project.totalReceived,
-          transactionId: existing._id
-        });
-      }
-    }
-
-    // The row first, then the total, as the chain sync does. The unique txHash
-    // lets only one of them record a send, and only that one raises the total.
-    const transaction = new Transaction({
-      fromWallet: fromWallet.toLowerCase(),
-      toWallet: toWallet.toLowerCase(),
-      amount: Number(amount),
-      type: 'project_tip',
-      description: `Tip for project: ${project.title}`,
-      relatedId: projectId,
-      txHash: realTxHash
-    });
-    try {
-      await transaction.save();
-    } catch (err) {
-      if (err.code !== 11000) throw err;
-      // The chain sync recorded this send a moment ago.
-      const existing = await Transaction.findOne({ txHash: realTxHash });
-      const current = await Project.findById(projectId);
-      return res.json({
-        message: "CritCoin tip already recorded",
-        totalReceived: current.totalReceived,
-        transactionId: existing._id
-      });
-    }
-    // $inc, so two different sends at the same moment both count.
-    const credited = await Project.findByIdAndUpdate(projectId, { $inc: { totalReceived: Number(amount) } }, { new: true });
-
-    res.json({ 
-      message: "CritCoin sent successfully",
-      totalReceived: credited.totalReceived,
-      transactionId: transaction._id
-    });
-  } catch (err) {
-    console.error("Send coin error:", err);
-    res.status(500).send("Failed to send CritCoin");
   }
 });
 

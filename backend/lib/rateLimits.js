@@ -14,9 +14,12 @@ const WINDOW_MS = 15 * 60 * 1000;
 // Per address. A student in a busy critique makes 100-200 requests per window;
 // this leaves a class of 30 about 400 each.
 const SITE_MAX = 12000;
-// Per address, refused (401/403) requests to the signed routes. An admin or
-// student whose signature is accepted never uses this up.
+// Refused (401/403) requests to the admin and private routes. Requests that are
+// accepted never use this up.
 const REFUSED_MAX = 100;
+// Sign-ins started per address, and wrong or reused signatures per address.
+const SIGN_IN_MAX = 1000;
+const WRONG_SIGNATURE_MAX = 100;
 
 // An IPv6 visitor usually holds a whole /64, so that counts as one address.
 function normalize(ip) {
@@ -34,12 +37,17 @@ function clientAddress(req) {
   return normalize(net.isIP(real) ? real : req.ip || "unknown");
 }
 
+// Whose limit a request counts against: the signed-in wallet, otherwise the
+// address. Strangers on the same wifi, or requests naming a student, can't use
+// up a signed-in student's (or the admin's) limit.
+const countedAs = (req) => req.wallet || clientAddress(req);
+
 const message = { error: "Too many requests, please try again later" };
 
 const siteLimiter = rateLimit({
   windowMs: WINDOW_MS,
   max: SITE_MAX,
-  keyGenerator: clientAddress,
+  keyGenerator: countedAs,
   message,
   standardHeaders: true,
   legacyHeaders: false,
@@ -49,7 +57,7 @@ const siteLimiter = rateLimit({
 const refusedLimiter = rateLimit({
   windowMs: WINDOW_MS,
   max: REFUSED_MAX,
-  keyGenerator: clientAddress,
+  keyGenerator: countedAs,
   message,
   standardHeaders: false, // the site limiter's headers are the ones sent
   legacyHeaders: false,
@@ -58,12 +66,24 @@ const refusedLimiter = rateLimit({
   skip: () => process.env.NODE_ENV !== "production"
 });
 
-// Every route that checks a signature or the admin wallet, sharing one count.
+const signInLimiter = rateLimit({
+  windowMs: WINDOW_MS, max: SIGN_IN_MAX, keyGenerator: clientAddress, message, standardHeaders: false, legacyHeaders: false
+});
+
+const wrongSignatureLimiter = rateLimit({
+  windowMs: WINDOW_MS, max: WRONG_SIGNATURE_MAX, keyGenerator: clientAddress, message,
+  standardHeaders: false, legacyHeaders: false, skipSuccessfulRequests: true
+});
+
+// The admin routes and a student's private ones, sharing one count.
 function limitSignedRoutes(app) {
   const unless = (isPublic) => (req, res, next) => (isPublic(req) ? next() : refusedLimiter(req, res, next));
   app.use("/api/admin", unless((req) => /^\/public\//i.test(req.path)));
   app.use("/api/archive", unless((req) => req.method === "GET" && !/^\/admin\//i.test(req.path)));
-  app.use(["/api/feed/mine", "/api/profiles/archive", "/api/projects/:id/rotation"], refusedLimiter);
+  app.use(["/api/feed/mine", "/api/projects/:id/rotation"], refusedLimiter);
 }
 
-module.exports = { SITE_MAX, REFUSED_MAX, clientAddress, siteLimiter, limitSignedRoutes };
+module.exports = {
+  SITE_MAX, REFUSED_MAX, WRONG_SIGNATURE_MAX, countedAs, clientAddress,
+  siteLimiter, signInLimiter, wrongSignatureLimiter, limitSignedRoutes
+};

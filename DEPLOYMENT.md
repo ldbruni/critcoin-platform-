@@ -104,13 +104,13 @@ Then in Vercel: **Settings → Domains → Add `critcoin.art`**.
 
 ## 4. CORS
 
-Allowed origins are hardcoded in [backend/server.js](backend/server.js). Production currently allows:
+Allowed origins are hardcoded in [backend/lib/origins.js](backend/lib/origins.js). Signing in works only from them. Production currently allows:
 
 - `process.env.FRONTEND_URL`
 - `https://critcoin.art`, `https://www.critcoin.art`
 - `https://critcoin-platform.vercel.app`
 
-**Adding a new frontend domain requires a code change and a backend redeploy.** Preview deployments on Vercel's generated URLs will be blocked by CORS.
+**Adding a new frontend domain requires a code change and a backend redeploy.** Preview deployments on Vercel's generated URLs are blocked by CORS and can't sign in. They also talk to the production server, so a preview never tests backend changes; use `node backend/scripts/verify-critique-limit.js` instead.
 
 ---
 

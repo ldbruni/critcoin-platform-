@@ -3,6 +3,7 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { AddressLink, TxLink } from "../components/ChainLink";
 import RecategorizeDialog from "../components/RecategorizeDialog";
+import { authorizedFetch } from "../utils/session";
 
 const ADMIN_WALLET = process.env.REACT_APP_ADMIN_WALLET?.toLowerCase() || "0xc69c361d300aeaad0aee95bd1c753e62298f92e9";
 
@@ -127,7 +128,7 @@ export default function Explorer() {
 
   const createSampleData = async () => {
     try {
-      const res = await fetch(`${API.explorer}/sample-data`, {
+      const res = await authorizedFetch(`${API.explorer}/sample-data`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' }
       });
@@ -726,7 +727,6 @@ export default function Explorer() {
         <RecategorizeDialog
           mode={dialog.mode}
           tx={dialog.tx}
-          adminWallet={connectedWallet}
           onClose={() => setDialog(null)}
           onDone={afterDialog}
         />

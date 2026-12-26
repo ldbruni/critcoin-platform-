@@ -47,7 +47,9 @@ const EXCLUDED = {
   deploys: "Operational deploy-round tracking; the value it moves is already in transactions.",
   critiques: "When each critique opened and ended, for the investment limit; the investments themselves are in transactions.",
   investmentholds: "Short-lived reservations against the critique limit; every real send is already in transactions.",
-  nonces: "Sign-in nonces (empty on main); transient authentication state, not semester content.",
+  pendingsends: "Sends waiting for the blockchain to confirm them; every confirmed one is already in transactions.",
+  nonces: "Sign-in messages waiting to be signed; transient authentication state, not semester content.",
+  sessions: "Who is signed in right now; transient authentication state, not semester content.",
   semesterarchives: "The archive container itself."
 };
 

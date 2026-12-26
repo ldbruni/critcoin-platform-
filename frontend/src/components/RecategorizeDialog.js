@@ -1,13 +1,13 @@
 // Admin-only: recategorize manual adjustment(s) as an investment, undo it, or
 // change which project an investment is credited to.
 // Rendered by the Explorer only when the admin wallet is connected; the backend
-// refuses anyone else (ADMIN_WALLET signed-message check).
+// refuses anyone else (requireAdmin in backend/lib/session.js).
 //
 // Nothing is written until the admin has seen the preview and pressed Confirm.
 // Changing any field discards the preview.
 
 import React, { useEffect, useMemo, useState } from "react";
-import { ethers } from "ethers";
+import { authorizedFetch } from "../utils/session";
 
 const BASE = process.env.REACT_APP_API_URL || "http://localhost:3001";
 const API = {
@@ -16,26 +16,11 @@ const API = {
   profiles: `${BASE}/api/profiles`
 };
 
-// One signature covers preview + confirm: the admin check accepts a signed
-// message for 5 minutes, so reuse it for 4.
-let cachedAuth = null;
-async function adminAuth(wallet) {
-  if (cachedAuth && cachedAuth.wallet === wallet && Date.now() - cachedAuth.at < 4 * 60 * 1000) {
-    return cachedAuth;
-  }
-  const signer = new ethers.providers.Web3Provider(window.ethereum).getSigner();
-  const at = Date.now();
-  const message = JSON.stringify({ timestamp: at, action: "admin_post_/recategorize", wallet });
-  cachedAuth = { wallet, at, message, signature: await signer.signMessage(message) };
-  return cachedAuth;
-}
-
-async function adminPost(path, wallet, data) {
-  const { message, signature } = await adminAuth(wallet);
-  const res = await fetch(`${API.admin}/${path}`, {
+async function adminPost(path, data) {
+  const res = await authorizedFetch(`${API.admin}/${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...data, adminWallet: wallet, message, signature })
+    body: JSON.stringify(data)
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error || `Request failed (${res.status})`);
@@ -119,7 +104,7 @@ function Preview({ preview, verb }) {
   );
 }
 
-function RecategorizeForm({ tx, adminWallet, onClose, onDone }) {
+function RecategorizeForm({ tx, onClose, onDone }) {
   const [profiles, setProfiles] = useState([]);
   const [adjustments, setAdjustments] = useState([]);
   const [pairId, setPairId] = useState("");
@@ -193,7 +178,7 @@ function RecategorizeForm({ tx, adminWallet, onClose, onDone }) {
     setBusy(true);
     setError("");
     try {
-      const result = await adminPost(`recategorize/${path}`, adminWallet, body());
+      const result = await adminPost(`recategorize/${path}`, body());
       if (path === "commit") onDone();
       else setPreview(result);
     } catch (err) {
@@ -266,7 +251,7 @@ function RecategorizeForm({ tx, adminWallet, onClose, onDone }) {
   );
 }
 
-function UndoForm({ tx, adminWallet, onClose, onDone }) {
+function UndoForm({ tx, onClose, onDone }) {
   const [preview, setPreview] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -275,7 +260,7 @@ function UndoForm({ tx, adminWallet, onClose, onDone }) {
     setBusy(true);
     setError("");
     try {
-      const result = await adminPost(`recategorize/${path}`, adminWallet, { transactionId: tx._id });
+      const result = await adminPost(`recategorize/${path}`, { transactionId: tx._id });
       if (path === "undo/commit") onDone();
       else setPreview(result);
     } catch (err) {
@@ -309,7 +294,7 @@ function UndoForm({ tx, adminWallet, onClose, onDone }) {
 
 // Re-point an investment at the recipient's submission for another project.
 // Balances never change; only the two project totals.
-function MoveForm({ tx, adminWallet, onClose, onDone }) {
+function MoveForm({ tx, onClose, onDone }) {
   const [project, setProject] = useState("");
   const [preview, setPreview] = useState(null);
   const [error, setError] = useState("");
@@ -319,7 +304,7 @@ function MoveForm({ tx, adminWallet, onClose, onDone }) {
     setBusy(true);
     setError("");
     try {
-      const result = await adminPost(`investments/move/${path}`, adminWallet, { transactionId: tx._id, projectNumber: Number(project) });
+      const result = await adminPost(`investments/move/${path}`, { transactionId: tx._id, projectNumber: Number(project) });
       if (path === "commit") onDone();
       else setPreview(result);
     } catch (err) {
@@ -389,7 +374,7 @@ function MoveForm({ tx, adminWallet, onClose, onDone }) {
 // Mark an imported investment as an accidental double send, or undo that.
 // The row stays (the transfer happened) but the site ignores it; matching
 // correction adjustments are removed in the same step.
-function DuplicateForm({ tx, adminWallet, onClose, onDone, undo }) {
+function DuplicateForm({ tx, onClose, onDone, undo }) {
   const [preview, setPreview] = useState(null);
   const [selected, setSelected] = useState(null); // adjustment ids; null = suggested
   const [error, setError] = useState("");
@@ -402,7 +387,7 @@ function DuplicateForm({ tx, adminWallet, onClose, onDone, undo }) {
     try {
       const body = { transactionId: tx._id };
       if (!undo && ids) body.adjustmentIds = ids;
-      const result = await adminPost(`${base}/${path}`, adminWallet, body);
+      const result = await adminPost(`${base}/${path}`, body);
       if (path === "commit") onDone();
       else {
         setPreview(result);
@@ -502,12 +487,12 @@ function DuplicateForm({ tx, adminWallet, onClose, onDone, undo }) {
   );
 }
 
-export default function RecategorizeDialog({ mode, tx, adminWallet, onClose, onDone }) {
+export default function RecategorizeDialog({ mode, tx, onClose, onDone }) {
   if (mode === "duplicate" || mode === "unduplicate") {
     return (
       <div style={s.overlay}>
         <div style={s.panel}>
-          <DuplicateForm tx={tx} adminWallet={adminWallet} onClose={onClose} onDone={onDone} undo={mode === "unduplicate"} />
+          <DuplicateForm tx={tx} onClose={onClose} onDone={onDone} undo={mode === "unduplicate"} />
         </div>
       </div>
     );
@@ -516,7 +501,7 @@ export default function RecategorizeDialog({ mode, tx, adminWallet, onClose, onD
   return (
     <div style={s.overlay}>
       <div style={s.panel}>
-        <Form tx={tx} adminWallet={adminWallet} onClose={onClose} onDone={onDone} />
+        <Form tx={tx} onClose={onClose} onDone={onDone} />
       </div>
     </div>
   );

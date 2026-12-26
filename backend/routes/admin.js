@@ -2,7 +2,7 @@
 const express = require("express");
 const router = express.Router();
 const { param, body, validationResult } = require('express-validator');
-const { clientAddress } = require("../lib/rateLimits");
+const { requireAdmin } = require("../lib/session");
 const Profile = require("../models/Profiles");
 const Post = require("../models/Post");
 const Bounty = require("../models/Bounty");
@@ -15,7 +15,6 @@ const Whitelist = require("../models/Whitelist");
 const FeedPost = require("../models/FeedPost");
 const { normalizeWallet, listRoster } = require("../lib/whitelist");
 const { getFeedConfig, computeQuota, isValidTimeZone } = require("../lib/feed");
-const { ethers } = require('ethers');
 const chain = require("../lib/chain");
 const { getBalances } = require("../lib/balances");
 const chainSync = require("../lib/chainSync");
@@ -25,74 +24,10 @@ const duplicates = require("../lib/duplicates");
 const critique = require("../lib/critique");
 const { TOGGLEABLE_PAGES, getPageVisibility, setPageVisible } = require("../lib/pageVisibility");
 
-// Admin authentication middleware with signature verification
-const authenticateAdmin = async (req, res, next) => {
-  const { adminWallet, signature, message } = req.body;
-  const ADMIN_WALLET = process.env.ADMIN_WALLET?.toLowerCase();
-  
-  if (!ADMIN_WALLET) {
-    console.error('ADMIN_WALLET environment variable not set');
-    return res.status(500).send('Server configuration error');
-  }
-  
-  // For backward compatibility, allow old method in development only
-  if (process.env.NODE_ENV !== 'production' && adminWallet && !signature) {
-    if (adminWallet.toLowerCase() === ADMIN_WALLET) {
-      console.warn('⚠️ Using insecure admin auth in development mode');
-      return next();
-    }
-  }
-  
-  if (!signature || !message) {
-    return res.status(403).json({ error: 'Signature and message required for admin authentication' });
-  }
-  
-  try {
-    // Parse and validate message
-    let messageData;
-    try {
-      messageData = JSON.parse(message);
-    } catch (e) {
-      return res.status(403).json({ error: 'Invalid message format' });
-    }
-    
-    // Check message timestamp (5 minutes expiry)
-    if (!messageData.timestamp || Date.now() - messageData.timestamp > 300000) {
-      return res.status(403).json({ error: 'Message expired or invalid timestamp' });
-    }
-    
-    // Check action matches the request
-    const expectedAction = `admin_${req.method.toLowerCase()}_${req.route?.path?.replace(/[:*]/g, '') || 'unknown'}`;
-    if (messageData.action && messageData.action !== expectedAction) {
-      console.warn(`Action mismatch: expected ${expectedAction}, got ${messageData.action}`);
-    }
-    
-    // Verify signature
-    const recoveredAddress = ethers.utils.verifyMessage(message, signature);
-    
-    if (recoveredAddress.toLowerCase() !== ADMIN_WALLET) {
-      console.warn('❌ Invalid admin signature attempt:', {
-        recovered: recoveredAddress,
-        expected: ADMIN_WALLET,
-        ip: clientAddress(req),
-        userAgent: req.headers['user-agent']
-      });
-      return res.status(403).json({ error: 'Invalid admin signature' });
-    }
-    
-    // Log successful admin action
-    console.log('✅ Admin authenticated:', {
-      action: expectedAction,
-      timestamp: new Date().toISOString(),
-      ip: clientAddress(req)
-    });
-    
-    next();
-  } catch (error) {
-    console.error('Admin authentication error:', error);
-    return res.status(403).json({ error: 'Authentication failed' });
-  }
-};
+// Every route here is the admin's, except the two under /public/. Checked once,
+// for the whole router, so a new route can't be added without it. The admin is
+// the signed-in wallet (req.wallet); an address in the URL or body is ignored.
+router.use((req, res, next) => (/^\/public\//i.test(req.path) ? next() : requireAdmin(req, res, next)));
 
 // The bountyPayout grants that paid out each bounty, as { bountyId -> payouts }.
 // A payout is an adminGrant like any other; this only reads its tag.
@@ -121,93 +56,17 @@ const withPayouts = async (bounties) => {
   return bounties.map((b) => ({ ...b.toObject(), payouts: byBounty.get(String(b._id)) || [] }));
 };
 
-// Does nothing: the admin routes' limit is applied in server.js (lib/rateLimits.js).
-const adminRateLimit = (req, res, next) => next();
-
-// Admin authentication for GET routes (uses query parameters)
-const authenticateAdminGET = async (req, res, next) => {
-  const { signature, message } = req.query;
-  const adminWallet = req.params.adminWallet?.toLowerCase();
-  const ADMIN_WALLET = process.env.ADMIN_WALLET?.toLowerCase();
-  
-  if (!ADMIN_WALLET) {
-    console.error('ADMIN_WALLET environment variable not set');
-    return res.status(500).json({ error: 'Server configuration error' });
-  }
-  
-  // Verify wallet matches admin wallet first
-  if (adminWallet !== ADMIN_WALLET) {
-    return res.status(403).json({ error: 'Unauthorized wallet address' });
-  }
-  
-  // For backward compatibility in development only
-  if (process.env.NODE_ENV !== 'production' && !signature) {
-    console.warn('⚠️ Using insecure admin auth in development mode');
-    return next();
-  }
-  
-  if (!signature || !message) {
-    return res.status(403).json({ 
-      error: 'Admin GET routes require signature and message query parameters',
-      required: 'Add ?signature=SIGNATURE&message=MESSAGE to your request'
-    });
-  }
-  
-  try {
-    // Parse and validate message
-    let messageData;
-    try {
-      messageData = JSON.parse(decodeURIComponent(message));
-    } catch (e) {
-      return res.status(403).json({ error: 'Invalid message format' });
-    }
-    
-    // Check message timestamp (5 minutes expiry)
-    if (!messageData.timestamp || Date.now() - messageData.timestamp > 300000) {
-      return res.status(403).json({ error: 'Message expired or invalid timestamp' });
-    }
-    
-    // Verify signature
-    const recoveredAddress = ethers.utils.verifyMessage(
-      JSON.stringify(messageData), 
-      signature
-    );
-    
-    if (recoveredAddress.toLowerCase() !== ADMIN_WALLET) {
-      console.warn('❌ Invalid admin signature attempt (GET):', {
-        recovered: recoveredAddress,
-        expected: ADMIN_WALLET,
-        ip: clientAddress(req),
-        route: req.route.path
-      });
-      return res.status(403).json({ error: 'Invalid admin signature' });
-    }
-    
-    // Log successful admin action
-    console.log('✅ Admin authenticated (GET):', {
-      route: req.route.path,
-      timestamp: new Date().toISOString(),
-      ip: clientAddress(req)
-    });
-    
-    next();
-  } catch (error) {
-    console.error('Admin GET authentication error:', error);
-    return res.status(403).json({ error: 'Authentication failed' });
-  }
-};
-
 // GET admin dashboard data
-router.get("/dashboard/:adminWallet", adminRateLimit, [
+router.get("/dashboard/:adminWallet", [
   param('adminWallet').isEthereumAddress().withMessage('Invalid wallet address')
-], authenticateAdminGET, async (req, res) => {
+], async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
     return res.status(400).json({ errors: errors.array() });
   }
 
   try {
-    const adminWallet = req.params.adminWallet.toLowerCase();
+    const adminWallet = req.wallet;
 
     // Get counts for dashboard
     const totalProfiles = await Profile.countDocuments({ archived: { $ne: true } });
@@ -253,9 +112,9 @@ router.get("/dashboard/:adminWallet", adminRateLimit, [
 });
 
 // GET all profiles for admin management
-router.get("/profiles/:adminWallet", adminRateLimit, [
+router.get("/profiles/:adminWallet", [
   param('adminWallet').isEthereumAddress().withMessage('Invalid wallet address')
-], authenticateAdminGET, async (req, res) => {
+], async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
     return res.status(400).json({ errors: errors.array() });
@@ -274,7 +133,7 @@ router.get("/profiles/:adminWallet", adminRateLimit, [
 });
 
 // POST archive/unarchive profile
-router.post("/profiles/archive", authenticateAdmin, async (req, res) => {
+router.post("/profiles/archive", async (req, res) => {
   const { wallet, archive } = req.body;
   
   if (!wallet) {
@@ -306,9 +165,9 @@ router.post("/profiles/archive", authenticateAdmin, async (req, res) => {
 });
 
 // GET all posts for admin management
-router.get("/posts/:adminWallet", adminRateLimit, [
+router.get("/posts/:adminWallet", [
   param('adminWallet').isEthereumAddress().withMessage('Invalid wallet address')
-], authenticateAdminGET, async (req, res) => {
+], async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
     return res.status(400).json({ errors: errors.array() });
@@ -342,7 +201,7 @@ router.get("/posts/:adminWallet", adminRateLimit, [
 });
 
 // POST hide/unhide post
-router.post("/posts/hide", authenticateAdmin, async (req, res) => {
+router.post("/posts/hide", async (req, res) => {
   const { postId, hide } = req.body;
   
   if (!postId) {
@@ -374,9 +233,9 @@ router.post("/posts/hide", authenticateAdmin, async (req, res) => {
 });
 
 // GET all bounties
-router.get("/bounties/:adminWallet", adminRateLimit, [
+router.get("/bounties/:adminWallet", [
   param('adminWallet').isEthereumAddress().withMessage('Invalid wallet address')
-], authenticateAdminGET, async (req, res) => {
+], async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
     return res.status(400).json({ errors: errors.array() });
@@ -392,8 +251,8 @@ router.get("/bounties/:adminWallet", adminRateLimit, [
 });
 
 // POST create bounty
-router.post("/bounties", authenticateAdmin, async (req, res) => {
-  const { title, description, reward, adminWallet } = req.body;
+router.post("/bounties", async (req, res) => {
+  const { title, description, reward } = req.body;
   
   if (!title || !description || !reward) {
     return res.status(400).send("Missing required fields");
@@ -404,7 +263,7 @@ router.post("/bounties", authenticateAdmin, async (req, res) => {
       title,
       description,
       reward: Number(reward),
-      createdBy: adminWallet.toLowerCase()
+      createdBy: req.wallet
     });
     
     await bounty.save();
@@ -416,7 +275,7 @@ router.post("/bounties", authenticateAdmin, async (req, res) => {
 });
 
 // POST update bounty
-router.post("/bounties/update", authenticateAdmin, async (req, res) => {
+router.post("/bounties/update", async (req, res) => {
   const { bountyId, title, description, reward } = req.body;
   
   if (!bountyId) {
@@ -447,8 +306,8 @@ router.post("/bounties/update", authenticateAdmin, async (req, res) => {
 });
 
 // POST cross out bounty
-router.post("/bounties/cross-out", authenticateAdmin, async (req, res) => {
-  const { bountyId, crossOut, adminWallet } = req.body;
+router.post("/bounties/cross-out", async (req, res) => {
+  const { bountyId, crossOut } = req.body;
   
   if (!bountyId) {
     return res.status(400).send("Bounty ID required");
@@ -461,7 +320,7 @@ router.post("/bounties/cross-out", authenticateAdmin, async (req, res) => {
     };
     
     if (crossOut) {
-      updateData.crossedOutBy = adminWallet.toLowerCase();
+      updateData.crossedOutBy = req.wallet;
       updateData.crossedOutAt = new Date();
       updateData.status = 'crossed_out';
     } else {
@@ -491,7 +350,7 @@ router.post("/bounties/cross-out", authenticateAdmin, async (req, res) => {
 });
 
 // POST delete bounty
-router.post("/bounties/delete", authenticateAdmin, async (req, res) => {
+router.post("/bounties/delete", async (req, res) => {
   const { bountyId } = req.body;
   
   if (!bountyId) {
@@ -529,7 +388,7 @@ router.post("/bounties/delete", authenticateAdmin, async (req, res) => {
 // ---------------------------------------------------------------------------
 router.get("/deploy/roster/:adminWallet", [
   param('adminWallet').isEthereumAddress().withMessage('Invalid wallet address')
-], authenticateAdminGET, async (req, res) => {
+], async (req, res) => {
   try {
     const profiles = await Profile.find({ archived: { $ne: true } })
       .select("wallet name").sort({ name: 1 }).lean();
@@ -572,7 +431,7 @@ router.get("/deploy/roster/:adminWallet", [
 // shown to the admin, never corrected.
 router.get("/deploy/balances/:adminWallet", [
   param('adminWallet').isEthereumAddress().withMessage('Invalid wallet address')
-], authenticateAdminGET, async (req, res) => {
+], async (req, res) => {
   try {
     let chainError = null;
     let transfers = null;
@@ -611,7 +470,7 @@ router.get("/deploy/balances/:adminWallet", [
 // ---------------------------------------------------------------------------
 router.get("/grants/:adminWallet", [
   param('adminWallet').isEthereumAddress().withMessage('Invalid wallet address')
-], authenticateAdminGET, async (req, res) => {
+], async (req, res) => {
   try {
     const grants = await Transaction.find({ type: 'adminGrant' }).sort({ timestamp: -1 }).lean();
     const profiles = await Profile.find({ wallet: { $in: grants.map((g) => g.toWallet) } }).select("wallet name").lean();
@@ -634,7 +493,7 @@ router.get("/grants/:adminWallet", [
   }
 });
 
-router.post("/grants/category", authenticateAdmin, async (req, res) => {
+router.post("/grants/category", async (req, res) => {
   const { transactionId, category, bountyId } = req.body;
 
   if (!GRANT_CATEGORIES.includes(category)) {
@@ -673,7 +532,7 @@ router.post("/grants/category", authenticateAdmin, async (req, res) => {
 // ---------------------------------------------------------------------------
 router.get("/reconcile/:adminWallet", [
   param('adminWallet').isEthereumAddress().withMessage('Invalid wallet address')
-], authenticateAdminGET, async (req, res) => {
+], async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
     return res.status(400).json({ errors: errors.array() });
@@ -751,7 +610,7 @@ const parseSyncParams = (since, project) => {
 
 router.get("/chain-sync/status/:adminWallet", [
   param('adminWallet').isEthereumAddress().withMessage('Invalid wallet address')
-], authenticateAdminGET, async (req, res) => {
+], async (req, res) => {
   try {
     res.json({
       configured: chainSync.isConfigured(),
@@ -766,7 +625,7 @@ router.get("/chain-sync/status/:adminWallet", [
 
 router.get("/chain-sync/preview/:adminWallet", [
   param('adminWallet').isEthereumAddress().withMessage('Invalid wallet address')
-], authenticateAdminGET, async (req, res) => {
+], async (req, res) => {
   const params = parseSyncParams(req.query.since, req.query.project);
   if (params.error) return res.status(400).json({ error: params.error });
 
@@ -778,7 +637,7 @@ router.get("/chain-sync/preview/:adminWallet", [
   }
 });
 
-router.post("/chain-sync/commit", authenticateAdmin, async (req, res) => {
+router.post("/chain-sync/commit", async (req, res) => {
   const params = parseSyncParams(req.body.since, req.body.project);
   if (params.error) return res.status(400).json({ error: params.error });
 
@@ -793,7 +652,7 @@ router.post("/chain-sync/commit", authenticateAdmin, async (req, res) => {
       });
     }
     const result = await chainSync.commitSync(params);
-    await chainSync.saveSyncSettings(params, req.body.adminWallet);
+    await chainSync.saveSyncSettings(params, req.wallet);
     res.json({ ...result, overLimit: await critique.overLimit() });
   } catch (err) {
     console.error("Chain sync commit error:", err);
@@ -804,14 +663,14 @@ router.post("/chain-sync/commit", authenticateAdmin, async (req, res) => {
 // Open a critique (lib/critique.js): sets the active critique project and starts
 // everyone's 10,000 limit. The deploy screen calls this after the admin confirms
 // and before the first transfer. Already open for that project: nothing changes.
-router.post("/critique/open", authenticateAdmin, async (req, res) => {
+router.post("/critique/open", async (req, res) => {
   const project = parseInt(req.body.project, 10);
   if (!(project >= 1 && project <= 5)) {
     return res.status(400).json({ error: "Critique project must be 1-5" });
   }
   try {
-    const saved = await chainSync.setActiveProject(project, req.body.adminWallet);
-    const { opened } = await critique.open(project, req.body.adminWallet);
+    const saved = await chainSync.setActiveProject(project, req.wallet);
+    const { opened } = await critique.open(project, req.wallet);
     res.json({ opened, activeCritique: { project: saved.value, updatedAt: saved.updatedAt }, ...await critique.adminSummary() });
   } catch (err) {
     console.error("Open critique error:", err);
@@ -821,9 +680,9 @@ router.post("/critique/open", authenticateAdmin, async (req, res) => {
 
 // End the open critique: sending has no limit again. The active critique project
 // stays, because the sync still needs it to credit investments.
-router.post("/critique/end", authenticateAdmin, async (req, res) => {
+router.post("/critique/end", async (req, res) => {
   try {
-    const ended = await critique.end(req.body.adminWallet);
+    const ended = await critique.end(req.wallet);
     res.json({ ended: ended ? ended.projectNumber : null, ...await critique.adminSummary() });
   } catch (err) {
     console.error("End critique error:", err);
@@ -833,7 +692,7 @@ router.post("/critique/end", authenticateAdmin, async (req, res) => {
 
 // Run the sync now with the saved settings - what the auto-sync does, on demand.
 // Used right after a browser deploy so the grants appear without the 5-minute wait.
-router.post("/chain-sync/run", authenticateAdmin, async (req, res) => {
+router.post("/chain-sync/run", async (req, res) => {
   try {
     const settings = await chainSync.getSyncSettings();
     if (!settings.activeProject || !settings.since) {
@@ -850,7 +709,7 @@ router.post("/chain-sync/run", authenticateAdmin, async (req, res) => {
 // POST manual adjustment: a ledger-only correction for a mistake that cannot be
 // fixed on-chain. Positive credits the wallet, negative debits it. Affects
 // balance only; never counts as an investment.
-router.post("/ledger/adjust", authenticateAdmin, async (req, res) => {
+router.post("/ledger/adjust", async (req, res) => {
   const { wallet, amount, note } = req.body;
   const address = String(wallet || '').toLowerCase();
   const value = Number(amount);
@@ -905,10 +764,10 @@ const recategorizeRoute = (fn, label) => async (req, res) => {
   }
 };
 
-router.post("/recategorize/preview", authenticateAdmin, recategorizeRoute(recategorize.planRecategorize, "Recategorize preview"));
-router.post("/recategorize/commit", authenticateAdmin, recategorizeRoute(recategorize.commitRecategorize, "Recategorize"));
-router.post("/recategorize/undo/preview", authenticateAdmin, recategorizeRoute(recategorize.planUndo, "Undo preview"));
-router.post("/recategorize/undo/commit", authenticateAdmin, recategorizeRoute(recategorize.commitUndo, "Undo recategorization"));
+router.post("/recategorize/preview", recategorizeRoute(recategorize.planRecategorize, "Recategorize preview"));
+router.post("/recategorize/commit", recategorizeRoute(recategorize.commitRecategorize, "Recategorize"));
+router.post("/recategorize/undo/preview", recategorizeRoute(recategorize.planUndo, "Undo preview"));
+router.post("/recategorize/undo/commit", recategorizeRoute(recategorize.commitUndo, "Undo recategorization"));
 
 // ---------------------------------------------------------------------------
 // Change which project an investment is credited to (see lib/moveInvestment.js)
@@ -921,7 +780,7 @@ const moveRoute = (commit) => async (req, res) => {
   const input = { moves: [{ transactionId: req.body.transactionId, projectNumber: req.body.projectNumber }] };
   try {
     res.json(commit
-      ? await moveInvestment.commitMove(input, req.body.adminWallet)
+      ? await moveInvestment.commitMove(input, req.wallet)
       : await moveInvestment.planMove(input));
   } catch (err) {
     if (err instanceof moveInvestment.MoveError) return res.status(err.status).json({ error: err.message });
@@ -930,8 +789,8 @@ const moveRoute = (commit) => async (req, res) => {
   }
 };
 
-router.post("/investments/move/preview", authenticateAdmin, moveRoute(false));
-router.post("/investments/move/commit", authenticateAdmin, moveRoute(true));
+router.post("/investments/move/preview", moveRoute(false));
+router.post("/investments/move/commit", moveRoute(true));
 
 // ---------------------------------------------------------------------------
 // Mark an imported investment as an accidental double send (lib/duplicates.js)
@@ -944,7 +803,7 @@ router.post("/investments/move/commit", authenticateAdmin, moveRoute(true));
 // ---------------------------------------------------------------------------
 router.get("/duplicates/:adminWallet", [
   param('adminWallet').isEthereumAddress().withMessage('Invalid wallet address')
-], authenticateAdminGET, async (req, res) => {
+], async (req, res) => {
   try {
     res.json(await duplicates.listSuspected());
   } catch (err) {
@@ -955,7 +814,7 @@ router.get("/duplicates/:adminWallet", [
 
 const duplicateRoute = (fn, label) => async (req, res) => {
   try {
-    res.json(await fn({ transactionId: req.body.transactionId, adjustmentIds: req.body.adjustmentIds }, req.body.adminWallet));
+    res.json(await fn({ transactionId: req.body.transactionId, adjustmentIds: req.body.adjustmentIds }, req.wallet));
   } catch (err) {
     if (err instanceof duplicates.DuplicateError) return res.status(err.status).json({ error: err.message });
     console.error(`${label} error:`, err);
@@ -963,15 +822,15 @@ const duplicateRoute = (fn, label) => async (req, res) => {
   }
 };
 
-router.post("/duplicates/preview", authenticateAdmin, duplicateRoute(duplicates.planMark, "Duplicate preview"));
-router.post("/duplicates/commit", authenticateAdmin, duplicateRoute(duplicates.commitMark, "Mark as duplicate"));
-router.post("/duplicates/undo/preview", authenticateAdmin, duplicateRoute(duplicates.planUnmark, "Undo duplicate preview"));
-router.post("/duplicates/undo/commit", authenticateAdmin, duplicateRoute(duplicates.commitUnmark, "Undo duplicate"));
+router.post("/duplicates/preview", duplicateRoute(duplicates.planMark, "Duplicate preview"));
+router.post("/duplicates/commit", duplicateRoute(duplicates.commitMark, "Mark as duplicate"));
+router.post("/duplicates/undo/preview", duplicateRoute(duplicates.planUnmark, "Undo duplicate preview"));
+router.post("/duplicates/undo/commit", duplicateRoute(duplicates.commitUnmark, "Undo duplicate"));
 
 // GET all projects for admin management
-router.get("/projects/:adminWallet", adminRateLimit, [
+router.get("/projects/:adminWallet", [
   param('adminWallet').isEthereumAddress().withMessage('Invalid wallet address')
-], authenticateAdminGET, async (req, res) => {
+], async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
     return res.status(400).json({ errors: errors.array() });
@@ -1002,7 +861,7 @@ router.get("/projects/:adminWallet", adminRateLimit, [
 });
 
 // POST archive/unarchive project
-router.post("/projects/archive", authenticateAdmin, async (req, res) => {
+router.post("/projects/archive", async (req, res) => {
   const { projectId, archive } = req.body;
   
   if (!projectId) {
@@ -1033,9 +892,9 @@ router.post("/projects/archive", authenticateAdmin, async (req, res) => {
 // GET The Feed with full authorship, plus each poster's quota. The public feed
 // never carries the author; this is the instructor's normal view of the same
 // rows. Hidden posts are included and flagged.
-router.get("/feed/:adminWallet", adminRateLimit, [
+router.get("/feed/:adminWallet", [
   param('adminWallet').isEthereumAddress().withMessage('Invalid wallet address')
-], authenticateAdminGET, async (req, res) => {
+], async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
     return res.status(400).json({ errors: errors.array() });
@@ -1081,8 +940,8 @@ router.get("/feed/:adminWallet", adminRateLimit, [
 });
 
 // POST The Feed's run configuration, all four keys under one signature
-router.post("/feed/settings", authenticateAdmin, async (req, res) => {
-  const { runStart, runDays, dailyTarget, timeZone, adminWallet } = req.body;
+router.post("/feed/settings", async (req, res) => {
+  const { runStart, runDays, dailyTarget, timeZone } = req.body;
 
   if (runStart && !/^\d{4}-\d{2}-\d{2}$/.test(runStart)) {
     return res.status(400).json({ error: "Run start must be a YYYY-MM-DD date" });
@@ -1101,7 +960,7 @@ router.post("/feed/settings", authenticateAdmin, async (req, res) => {
     await Promise.all(Object.entries(values).map(([key, value]) =>
       SystemSettings.findOneAndUpdate(
         { key },
-        { value, updatedAt: new Date(), updatedBy: adminWallet.toLowerCase() },
+        { value, updatedAt: new Date(), updatedBy: req.wallet },
         { upsert: true }
       )
     ));
@@ -1113,7 +972,7 @@ router.post("/feed/settings", authenticateAdmin, async (req, res) => {
 });
 
 // POST hide/unhide a feed post
-router.post("/feed/hide", authenticateAdmin, async (req, res) => {
+router.post("/feed/hide", async (req, res) => {
   const { postId, hide } = req.body;
 
   if (!postId) {
@@ -1139,9 +998,9 @@ router.post("/feed/hide", authenticateAdmin, async (req, res) => {
 });
 
 // GET system settings
-router.get("/settings/:adminWallet", adminRateLimit, [
+router.get("/settings/:adminWallet", [
   param('adminWallet').isEthereumAddress().withMessage('Invalid wallet address')
-], authenticateAdminGET, async (req, res) => {
+], async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
     return res.status(400).json({ errors: errors.array() });
@@ -1162,8 +1021,8 @@ router.get("/settings/:adminWallet", adminRateLimit, [
 });
 
 // POST update system setting
-router.post("/settings", authenticateAdmin, async (req, res) => {
-  const { key, value, adminWallet } = req.body;
+router.post("/settings", async (req, res) => {
+  const { key, value } = req.body;
   
   if (!key) {
     return res.status(400).send("Setting key required");
@@ -1175,7 +1034,7 @@ router.post("/settings", authenticateAdmin, async (req, res) => {
       { 
         value, 
         updatedAt: new Date(),
-        updatedBy: adminWallet.toLowerCase()
+        updatedBy: req.wallet
       },
       { upsert: true, new: true }
     );
@@ -1188,15 +1047,15 @@ router.post("/settings", authenticateAdmin, async (req, res) => {
 });
 
 // POST show or hide a live page for students
-router.post("/page-visibility", authenticateAdmin, async (req, res) => {
-  const { page, visible, adminWallet } = req.body;
+router.post("/page-visibility", async (req, res) => {
+  const { page, visible } = req.body;
 
   if (!TOGGLEABLE_PAGES[page] || typeof visible !== "boolean") {
     return res.status(400).json({ error: "Unknown page or invalid visibility" });
   }
 
   try {
-    const visibility = await setPageVisible(page, visible, adminWallet);
+    const visibility = await setPageVisible(page, visible, req.wallet);
     res.json({ message: `${TOGGLEABLE_PAGES[page]} is now ${visible ? "visible to" : "hidden from"} students`, visibility });
   } catch (err) {
     console.error("Page visibility error:", err);
@@ -1205,9 +1064,9 @@ router.post("/page-visibility", authenticateAdmin, async (req, res) => {
 });
 
 // GET whitelist
-router.get("/whitelist/:adminWallet", adminRateLimit, [
+router.get("/whitelist/:adminWallet", [
   param('adminWallet').isEthereumAddress().withMessage('Invalid wallet address')
-], authenticateAdminGET, async (req, res) => {
+], async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
     return res.status(400).json({ errors: errors.array() });
@@ -1223,8 +1082,8 @@ router.get("/whitelist/:adminWallet", adminRateLimit, [
 });
 
 // POST add wallet to whitelist
-router.post("/whitelist/add", authenticateAdmin, async (req, res) => {
-  const { wallet, label, notes, adminWallet } = req.body;
+router.post("/whitelist/add", async (req, res) => {
+  const { wallet, label, notes } = req.body;
   
   if (!wallet) {
     return res.status(400).send("Wallet address required");
@@ -1240,7 +1099,7 @@ router.post("/whitelist/add", authenticateAdmin, async (req, res) => {
     const whitelistEntry = new Whitelist({
       wallet: normalizeWallet(wallet),
       label: label || "",
-      addedBy: normalizeWallet(adminWallet),
+      addedBy: req.wallet,
       notes: notes || ""
     });
     
@@ -1256,7 +1115,7 @@ router.post("/whitelist/add", authenticateAdmin, async (req, res) => {
 });
 
 // POST remove wallet from whitelist
-router.post("/whitelist/remove", authenticateAdmin, async (req, res) => {
+router.post("/whitelist/remove", async (req, res) => {
   const { wallet } = req.body;
   
   if (!wallet) {
@@ -1308,5 +1167,3 @@ router.get("/public/bounties", async (req, res) => {
 });
 
 module.exports = router;
-// Shared so other routers can allow the admin through the same signed-message check.
-module.exports.authenticateAdmin = authenticateAdmin;

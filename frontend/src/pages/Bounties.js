@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { fetchBalance } from "../utils/balance";
+import { connectAccount } from "../utils/session";
 import { TxLink } from "../components/ChainLink";
 
 const API = {
@@ -21,9 +22,9 @@ export default function Bounties() {
     fetchBounties();
   }, []);
 
-  const connectWallet = async () => {
+  const connectWallet = async (event) => {
     try {
-      const [addr] = await window.ethereum.request({ method: "eth_requestAccounts" });
+      const addr = await connectAccount(event);
       setWallet(addr);
 
       // Balance comes from the database ledger, not the chain.

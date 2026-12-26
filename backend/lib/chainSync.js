@@ -10,8 +10,8 @@
 //     recipient's submission for the active critique project
 //   - anything else                         -> skipped, with a reason
 // Rows are keyed by their real txHash (unique index), so re-running never
-// duplicates anything, and a tip already recorded by the project-page send
-// flow is recognized as already imported.
+// duplicates anything. lib/sends.js records a send made on the site through the
+// same planSync() and importRows(), usually before this sync sees it.
 //
 // The sync only ever inserts. An existing row is never updated, so a grant the
 // admin has re-tagged (category `bountyPayout`, bountyId) keeps its tag on
@@ -22,6 +22,7 @@
 const Transaction = require("../models/Transaction");
 const Profile = require("../models/Profiles");
 const Project = require("../models/Project");
+const PendingSend = require("../models/PendingSend");
 const SystemSettings = require("../models/SystemSettings");
 const { getBalances } = require("./balances");
 const critique = require("./critique");
@@ -33,6 +34,8 @@ const PAGE_SIZE = 1000;
 // Etherscan returns at most 10,000 rows per query (page * offset).
 const MAX_PAGES = 10;
 const AUTO_SYNC_INTERVAL_MS = 5 * 60 * 1000;
+// A request that hangs must fail, or nothing after it would ever be checked.
+const ETHERSCAN_TIMEOUT_MS = 20 * 1000;
 
 // SystemSettings keys.
 const ACTIVE_PROJECT_KEY = "activeCritiqueProject";
@@ -58,7 +61,7 @@ async function fetchAllTransfers() {
       apikey: process.env.ETHERSCAN_API_KEY
     }).forEach(([k, v]) => url.searchParams.set(k, v));
 
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(ETHERSCAN_TIMEOUT_MS) });
     if (!res.ok) throw new Error(`Etherscan HTTP ${res.status}`);
     const body = await res.json();
 
@@ -130,6 +133,19 @@ async function planSync({ since, activeProject }, transfers) {
   const projectOf = new Map(projects.map((p) => [p.authorWallet.toLowerCase(), p]));
 
   const window = transfers.filter((t) => t.timestamp >= sinceDate);
+
+  // The project a student chose on the Projects page, if they reported this send
+  // and it went to that project's author. Otherwise: the active critique project.
+  const reported = await PendingSend.find({
+    txHash: { $in: window.map((t) => t.txHash) }, projectId: { $ne: null }, status: { $ne: "refused" }
+  }).lean();
+  const chosen = await Project.find({ _id: { $in: reported.map((r) => r.projectId) }, archived: { $ne: true } })
+    .select("authorWallet title").lean();
+  const projectFor = (t) => {
+    const report = reported.find((r) => r.txHash === t.txHash && r.fromWallet === t.from);
+    return (report && chosen.find((p) => String(p._id) === String(report.projectId) && p.authorWallet.toLowerCase() === t.to)) ||
+      projectOf.get(t.to);
+  };
   const known = new Set(await Transaction.distinct("txHash", { txHash: { $in: window.map((t) => t.txHash) } }));
 
   const toImport = [];
@@ -158,12 +174,10 @@ async function planSync({ since, activeProject }, transfers) {
         : !row.fromName ? "sender has no profile" : "recipient has no profile");
     } else if (t.from === t.to) {
       skip("sent to self");
-    } else if (!activeProject) {
-      skip("no active critique project set");
-    } else if (!projectOf.has(t.to)) {
-      skip(`recipient has no Project ${activeProject} submission`);
+    } else if (!projectFor(t)) {
+      skip(activeProject ? `recipient has no Project ${activeProject} submission` : "no active critique project set");
     } else {
-      const project = projectOf.get(t.to);
+      const project = projectFor(t);
       toImport.push({ ...row, type: "investment", projectId: String(project._id), projectTitle: project.title });
     }
   }
@@ -238,16 +252,13 @@ async function balanceCheck(transfers) {
   return { rows, mismatches: rows.filter((r) => r.drift !== 0) };
 }
 
-// Writes what planSync classifies for import. Safe to run concurrently with
-// itself or the project-page send flow: the txHash unique index rejects a
-// second copy, and a project total is only incremented after its row inserts.
-async function commitSync({ since, activeProject }) {
-  const transfers = await fetchAllTransfers();
-  const plan = await planSync({ since, activeProject }, transfers);
-
+// Writes the rows planSync chose: the only place a transfer becomes a balance
+// row. Safe to run concurrently with itself: the txHash unique index rejects a
+// second copy, and a project total is only raised after its row inserts.
+async function importRows(rows, activeProject) {
   let imported = 0;
   let raced = 0;
-  for (const r of plan.toImport) {
+  for (const r of rows) {
     const investment = r.type === "investment";
     try {
       await Transaction.create({
@@ -276,6 +287,13 @@ async function commitSync({ since, activeProject }) {
     }
     imported++;
   }
+  return { imported, raced };
+}
+
+async function commitSync({ since, activeProject }) {
+  const transfers = await fetchAllTransfers();
+  const plan = await planSync({ since, activeProject }, transfers);
+  const { imported, raced } = await importRows(plan.toImport, activeProject);
 
   // Bookkeeping for the critique limit. It never affects the import.
   await critique.settleHolds(transfers).catch((err) => console.error("⚠️ Settling investment holds failed:", err.message));
@@ -337,6 +355,7 @@ module.exports = {
   saveSyncSettings,
   setActiveProject,
   planSync,
+  importRows,
   commitSync,
   balanceCheck,
   startAutoSync,

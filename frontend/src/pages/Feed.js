@@ -3,9 +3,8 @@
 // feed API never sends an author - and each poster sees their own count
 // against the daily quota.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ethers } from "ethers";
 import FeedGrid, { FeedPostViewer } from "../components/FeedGrid";
-import { viewerHeaders } from "../utils/pageVisibility";
+import { authorizedFetch, connectAccount, quietFetch, sessionHeaders, signIn, SignInStopped, useSession } from "../utils/session";
 
 const API = {
   feed: process.env.REACT_APP_API_URL ? `${process.env.REACT_APP_API_URL}/api/feed` : "http://localhost:3001/api/feed"
@@ -15,26 +14,6 @@ const PAGE_SIZE = 24;
 const MAX_IMAGES = 4;
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_TEXT = 2000;
-// The server accepts a signature for 12h; refresh a little before that.
-const AUTH_REUSE_MS = 11 * 60 * 60 * 1000;
-
-const authKey = (wallet) => `critcoin-feed-auth:${wallet.toLowerCase()}`;
-
-function readCachedAuth(wallet) {
-  try {
-    const cached = JSON.parse(sessionStorage.getItem(authKey(wallet)) || "null");
-    if (cached && Date.now() - cached.issuedAt < AUTH_REUSE_MS) return cached;
-  } catch (e) { /* storage unavailable */ }
-  return null;
-}
-
-function writeCachedAuth(wallet, auth) {
-  try {
-    if (auth) sessionStorage.setItem(authKey(wallet), JSON.stringify(auth));
-    else sessionStorage.removeItem(authKey(wallet));
-  } catch (e) { /* storage unavailable */ }
-}
-
 function QuotaPanel({ quota, onReveal, revealing }) {
   const box = {
     marginBottom: "1.5rem",
@@ -50,11 +29,11 @@ function QuotaPanel({ quota, onReveal, revealing }) {
         <div>
           <div className="v2-kicker" style={{ border: "none", padding: 0, margin: 0 }}>Your count</div>
           <p style={{ margin: "0.25rem 0 0", color: "var(--text-muted)", fontSize: "0.9rem" }}>
-            Sign with your wallet to see your posts and today's count. Signing is free - it proves the count is yours, and is not a transaction.
+            Sign in to see your posts and today's count.
           </p>
         </div>
         <button className="artistic-btn" onClick={onReveal} disabled={revealing}>
-          {revealing ? "Waiting for signature…" : "Show my count"}
+          {revealing ? "Loading…" : "Show my count"}
         </button>
       </div>
     );
@@ -136,14 +115,14 @@ function Composer({ wallet, onPosted }) {
       form.append("wallet", wallet);
       form.append("text", text.trim());
       files.forEach((f) => form.append("images", f));
-      const res = await fetch(API.feed, { method: "POST", headers: viewerHeaders(), body: form });
+      const res = await authorizedFetch(API.feed, { method: "POST", body: form });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || "Post failed");
       setText("");
       setFiles([]);
       onPosted(body.post);
     } catch (err) {
-      setError(err.message);
+      setError(err instanceof SignInStopped ? "Not posted yet: sign in, then press Post again." : err.message);
     } finally {
       setPosting(false);
     }
@@ -227,31 +206,35 @@ function Composer({ wallet, onPosted }) {
 }
 
 export default function Feed() {
-  const [wallet, setWallet] = useState(null);
+  const { wallet, session, step } = useSession();
+  const token = session?.token;
   const [posts, setPosts] = useState([]);
   const [nextCursor, setNextCursor] = useState(null);
   const [loadingPage, setLoadingPage] = useState(true);
   const [loadError, setLoadError] = useState("");
-  const [mine, setMine] = useState(null); // { posts, quota } once signed
-  const [revealing, setRevealing] = useState(false);
+  const [mine, setMine] = useState(null); // { posts, quota } once signed in
   const [view, setView] = useState("feed");
   const [open, setOpen] = useState(null);
   const sentinelRef = useRef(null);
   const loadingRef = useRef(false);
+  const latestRef = useRef(0);
 
   const closeViewer = useCallback(() => setOpen(null), []);
   const mineIds = useMemo(() => new Set((mine?.posts || []).map((p) => p._id)), [mine]);
 
   const loadPage = useCallback(async (cursor) => {
-    if (loadingRef.current) return;
+    // Starting over always goes ahead; an older answer is then ignored.
+    if (cursor && loadingRef.current) return;
+    const request = ++latestRef.current;
     loadingRef.current = true;
     setLoadingPage(true);
     try {
       const params = new URLSearchParams({ limit: PAGE_SIZE });
       if (cursor) params.set("before", cursor);
-      const res = await fetch(`${API.feed}?${params}`, { headers: viewerHeaders() });
+      const res = await fetch(`${API.feed}?${params}`, { headers: sessionHeaders() });
       if (!res.ok) throw new Error("Failed to load the feed");
       const body = await res.json();
+      if (request !== latestRef.current) return;
       setPosts((prev) => {
         const base = cursor ? prev : [];
         const seen = new Set(base.map((p) => p._id));
@@ -260,45 +243,29 @@ export default function Feed() {
       setNextCursor(body.nextCursor);
       setLoadError("");
     } catch (err) {
-      setLoadError(err.message);
+      if (request === latestRef.current) setLoadError(err.message);
     } finally {
-      loadingRef.current = false;
-      setLoadingPage(false);
+      if (request === latestRef.current) {
+        loadingRef.current = false;
+        setLoadingPage(false);
+      }
     }
   }, []);
 
-  const loadMine = useCallback(async (address, auth) => {
-    const res = await fetch(`${API.feed}/mine`, {
-      method: "POST",
-      headers: viewerHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify({ wallet: address, ...auth })
-    });
-    if (res.status === 401) {
-      writeCachedAuth(address, null);
-      setMine(null);
-      return;
-    }
-    if (res.ok) setMine(await res.json());
+  const loadMine = useCallback(async () => {
+    const res = await quietFetch(`${API.feed}/mine`);
+    if (res?.ok) setMine(await res.json());
   }, []);
 
+  // Again after signing in: a hidden Feed opens for the admin.
   useEffect(() => {
     loadPage(null);
-  }, [loadPage]);
+  }, [loadPage, token]);
 
   useEffect(() => {
-    if (!window.ethereum) return undefined;
-    const adopt = (accounts) => {
-      const address = accounts[0] || null;
-      setWallet(address);
-      setMine(null);
-      setView("feed");
-      const cached = address && readCachedAuth(address);
-      if (cached) loadMine(address, cached).catch(() => {});
-    };
-    window.ethereum.request({ method: "eth_accounts" }).then(adopt).catch(() => {});
-    window.ethereum.on("accountsChanged", adopt);
-    return () => window.ethereum.removeListener?.("accountsChanged", adopt);
-  }, [loadMine]);
+    if (token) loadMine().catch(() => {});
+    else setMine(null);
+  }, [token, loadMine]);
 
   // Infinite scroll: fetch the next page as the end of the grid approaches.
   useEffect(() => {
@@ -312,42 +279,19 @@ export default function Feed() {
     return () => observer.disconnect();
   }, [nextCursor, view, loadPage]);
 
-  const connectWallet = async () => {
+  const connectWallet = async (event) => {
     try {
-      const [address] = await window.ethereum.request({ method: "eth_requestAccounts" });
-      setWallet(address);
+      await connectAccount(event);
     } catch (err) {
       console.error("Wallet connect error:", err);
     }
   };
 
-  const reveal = async () => {
-    if (!wallet) return;
-    setRevealing(true);
-    try {
-      const issuedAt = Date.now();
-      const message = JSON.stringify({
-        purpose: "critcoin-feed-mine",
-        note: "Sign to see your own Feed posts and count. This is not a transaction.",
-        wallet: wallet.toLowerCase(),
-        issuedAt
-      });
-      const signer = new ethers.providers.Web3Provider(window.ethereum).getSigner();
-      const signature = await signer.signMessage(message);
-      const auth = { message, signature, issuedAt };
-      writeCachedAuth(wallet, auth);
-      await loadMine(wallet, auth);
-    } catch (err) {
-      if (err.code !== 4001 && err.code !== "ACTION_REJECTED") console.error("Sign error:", err);
-    } finally {
-      setRevealing(false);
-    }
-  };
+  const reveal = () => signIn().catch(() => {}); // the sign-in bar says why
 
   const onPosted = (post) => {
     setPosts((prev) => [post, ...prev]);
-    const cached = readCachedAuth(wallet);
-    if (cached) loadMine(wallet, cached).catch(() => {});
+    loadMine().catch(() => {});
   };
 
   const shown = view === "mine" ? (mine?.posts || []) : posts;
@@ -383,7 +327,7 @@ export default function Feed() {
         </div>
       ) : (
         <>
-          <QuotaPanel quota={mine?.quota} onReveal={reveal} revealing={revealing} />
+          <QuotaPanel quota={mine?.quota} onReveal={reveal} revealing={Boolean(step || session)} />
           <Composer wallet={wallet} onPosted={onPosted} />
         </>
       )}
@@ -402,7 +346,7 @@ export default function Feed() {
       </div>
 
       {view === "mine" && !mine ? (
-        <p style={{ color: "var(--text-muted)" }}>Sign with your wallet to see your posts.</p>
+        <p style={{ color: "var(--text-muted)" }}>Sign in to see your posts.</p>
       ) : shown.length === 0 && !loadingPage ? (
         <p style={{ color: "var(--text-muted)" }}>
           {loadError || (view === "mine" ? "You haven't posted yet." : "No posts yet.")}

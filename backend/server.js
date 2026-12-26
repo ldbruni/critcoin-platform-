@@ -21,6 +21,8 @@ if (process.env.NODE_ENV === 'production') {
 const mongoSanitize = require('express-mongo-sanitize');
 const helmet = require('helmet');
 const { siteLimiter, limitSignedRoutes } = require('./lib/rateLimits');
+const { allowedOrigins, isAllowedOrigin } = require('./lib/origins');
+const { loadSession } = require('./lib/session');
 // Routes
 const profileRoutes = require("./routes/profiles");
 const postRoutes = require("./routes/posts");
@@ -32,9 +34,11 @@ const archiveRoutes = require("./routes/archive");
 const predictionRoutes = require("./routes/predictions");
 const feedRoutes = require("./routes/feed");
 const critiqueRoutes = require("./routes/critique");
+const authRoutes = require("./routes/auth");
 const Prediction = require("./models/Prediction");
 const Transaction = require("./models/Transaction");
 const chainSync = require("./lib/chainSync");
+const sends = require("./lib/sends");
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -46,28 +50,6 @@ const uploadsDir = path.join(__dirname, 'uploads');
 if (!fs.existsSync(uploadsDir)) {
   fs.mkdirSync(uploadsDir, { recursive: true });
 }
-
-// Secure CORS configuration
-const allowedOrigins = process.env.NODE_ENV === 'production' 
-  ? [
-      process.env.FRONTEND_URL, 
-      'https://critcoin.art',
-      'https://www.critcoin.art',
-      'https://critcoin-platform.vercel.app',
-      'https://critcoin-platform.vercel.app/'
-    ].filter(Boolean)
-  : [
-      'http://localhost:3000', 
-      'http://localhost:3001',
-      'http://localhost:3005', // static build used to review archives locally
-      'https://localhost:3000',
-      'https://127.0.0.1:3000',
-      'https://0.0.0.0:3000',
-      'https://localhost:8080',
-      'https://127.0.0.1:8080',
-      'https://localhost:8443',
-      'https://127.0.0.1:8443'
-    ];
 
 console.log("🔧 CORS Configuration:");
 console.log("NODE_ENV:", process.env.NODE_ENV);
@@ -82,7 +64,7 @@ app.use(cors({
       return callback(null, true);
     }
 
-    if (allowedOrigins.indexOf(origin) !== -1) {
+    if (isAllowedOrigin(origin)) {
       callback(null, true);
     } else {
       console.log("❌ Origin blocked:", origin);
@@ -91,7 +73,7 @@ app.use(cors({
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-Wallet'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
   optionsSuccessStatus: 200
 }));
 // Security middleware
@@ -128,7 +110,12 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-// Also ahead of the limiter: it has its own (see routes/critique.js).
+// Who is asking (lib/session.js). Before the limiters, which count a signed-in
+// wallet separately from the address it shares with the rest of the class.
+app.use(loadSession);
+
+// Ahead of the site-wide limiter: these have their own.
+app.use("/api/auth", authRoutes);
 app.use("/api/critique", critiqueRoutes);
 
 // Request limits per visitor address (lib/rateLimits.js)
@@ -226,6 +213,8 @@ mongoose.connection.once('open', async () => {
 
   // Import new on-chain CritCoin transfers every few minutes (lib/chainSync.js).
   chainSync.startAutoSync();
+  // Check reported sends against the chain until each is confirmed (lib/sends.js).
+  sends.start();
 });
 
 // Monitor MongoDB connection

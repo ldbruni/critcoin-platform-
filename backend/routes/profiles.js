@@ -5,6 +5,7 @@ const { body, param, validationResult } = require('express-validator');
 // Temporarily disable rate limiting
 // const rateLimit = require('express-rate-limit');
 const Profile = require("../models/Profiles");
+const { requireSignIn, isAdmin, claimsAnother } = require("../lib/session");
 const { isWhitelisted, NOT_WHITELISTED_MESSAGE } = require("../lib/whitelist");
 const multer = require("multer");
 const sharp = require("sharp");
@@ -79,7 +80,6 @@ const uploadLimiter = (req, res, next) => next();
 
 // Validation middleware
 const validateProfileCreation = [
-  body('wallet').isEthereumAddress().withMessage('Invalid wallet address'),
   body('name').isLength({ min: 1, max: 50 }).trim().escape().withMessage('Name must be 1-50 characters'),
   body('birthday').matches(/^\d{4}-\d{2}-\d{2}$/).withMessage('Invalid date format (YYYY-MM-DD)'),
   body('starSign').isIn([
@@ -102,7 +102,10 @@ router.get("/:wallet", [
 
   try {
     const profile = await Profile.findOne({ wallet: { $eq: req.params.wallet.toLowerCase() } });
-    if (!profile) return res.status(404).json({ error: "Profile not found" });
+    // One the admin has archived is no longer public.
+    if (!profile || (profile.archived && req.wallet !== profile.wallet.toLowerCase() && !isAdmin(req))) {
+      return res.status(404).json({ error: "Profile not found" });
+    }
     res.json(profile);
   } catch (err) {
     console.error("Profile fetch error:", err);
@@ -122,12 +125,14 @@ router.get("/", async (req, res) => {
 });
 
 // POST create profile with optional photo
-router.post("/", uploadLimiter, upload.single('photo'), validateProfileCreation, async (req, res) => {
+router.post("/", requireSignIn, uploadLimiter, upload.single('photo'), validateProfileCreation, async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
     return res.status(400).json({ errors: errors.array() });
   }
-  const { wallet, name, birthday, starSign } = req.body;
+  if (claimsAnother(req, res, req.body.wallet)) return;
+  const { name, birthday, starSign } = req.body;
+  const { wallet } = req;
   
   console.log("Profile create request:", { 
     wallet, 
@@ -142,7 +147,7 @@ router.post("/", uploadLimiter, upload.single('photo'), validateProfileCreation,
     } : null
   });
   
-  if (!wallet || !name || !birthday || !starSign)
+  if (!name || !birthday || !starSign)
     return res.status(400).send("Missing fields");
 
   try {
@@ -153,9 +158,6 @@ router.post("/", uploadLimiter, upload.single('photo'), validateProfileCreation,
     // unconditional - there is no setting that turns it off. There is no
     // balance requirement either: a brand-new student has no ledger history,
     // so a balance gate here could never be satisfied.
-    //
-    // This trusts the address the client claims. See ARCHITECTURE.md,
-    // "Whitelist admission", for why that is an accepted limitation for now.
     if (!(await isWhitelisted(wallet))) {
       return res.status(403).send(NOT_WHITELISTED_MESSAGE);
     }
@@ -264,12 +266,12 @@ router.post("/", uploadLimiter, upload.single('photo'), validateProfileCreation,
 });
 
 // POST update profile with optional photo
-router.post("/update", upload.single('photo'), async (req, res) => {
-  const { wallet, name, birthday, starSign } = req.body;
+router.post("/update", requireSignIn, upload.single('photo'), async (req, res) => {
+  if (claimsAnother(req, res, req.body.wallet)) return;
+  const { name, birthday, starSign } = req.body;
+  const { wallet } = req;
   
   console.log("Profile update request:", { wallet, name, starSign, birthdayChanged: Boolean(birthday) });
-
-  if (!wallet) return res.status(400).send("Wallet required");
 
   try {
     // Birthdays are never sent back to the browser (see models/Profiles.js), so
@@ -342,33 +344,6 @@ router.post("/update", upload.single('photo'), async (req, res) => {
     const isDevelopment = process.env.NODE_ENV === 'development';
     res.status(500).json({ 
       error: isDevelopment ? err.message : 'Failed to update profile' 
-    });
-  }
-});
-
-// POST archive profile (admin only)
-router.post("/archive", async (req, res) => {
-  const { wallet, adminWallet } = req.body;
-  const ADMIN_WALLET = process.env.ADMIN_WALLET?.toLowerCase();
-
-  if (!wallet || !adminWallet)
-    return res.status(400).send("Missing fields");
-  if (adminWallet.toLowerCase() !== ADMIN_WALLET)
-    return res.status(403).send("Unauthorized");
-
-  try {
-    const profile = await Profile.findOneAndUpdate(
-      { wallet: wallet.toLowerCase() },
-      { archived: true },
-      { new: true }
-    );
-    if (!profile) return res.status(404).send("Profile not found");
-    res.json({ message: "Profile archived", profile });
-  } catch (err) {
-    console.error("Archive error:", err);
-    const isDevelopment = process.env.NODE_ENV === 'development';
-    res.status(500).json({ 
-      error: isDevelopment ? err.message : 'Database error' 
     });
   }
 });

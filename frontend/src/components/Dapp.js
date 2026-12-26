@@ -9,6 +9,7 @@ import { Transfer } from "./Transfer";
 import { TransactionErrorMessage } from "./TransactionErrorMessage";
 import { WaitingForTransactionMessage } from "./WaitingForTransactionMessage";
 import { NoTokensMessage } from "./NoTokensMessage";
+import { connectAccount } from "../utils/session";
 
 const SEPOLIA_CHAIN_ID = '11155111';
 const ERROR_CODE_TX_REJECTED_BY_USER = 4001;
@@ -35,7 +36,7 @@ export class Dapp extends React.Component {
     if (!this.state.selectedAddress) {
       return (
         <ConnectWallet 
-          connectWallet={() => this._connectWallet()} 
+          connectWallet={(event) => this._connectWallet(event)} 
           networkError={this.state.networkError}
           dismiss={() => this._dismissNetworkError()}
         />
@@ -127,11 +128,12 @@ export class Dapp extends React.Component {
 
   componentWillUnmount() {
     this._stopPollingData();
+    if (this._onAccounts) window.ethereum.removeListener?.("accountsChanged", this._onAccounts);
   }
 
-  async _connectWallet() {
+  async _connectWallet(event) {
     try {
-      const [selectedAddress] = await window.ethereum.request({ method: 'eth_requestAccounts' });
+      const selectedAddress = await connectAccount(event);
       
       // Check network using chainId (more reliable for mobile)
       const chainId = await window.ethereum.request({ method: 'eth_chainId' });
@@ -157,11 +159,14 @@ export class Dapp extends React.Component {
       this._initialize(selectedAddress);
       
       // Listen for account changes
-      window.ethereum.on("accountsChanged", ([newAddress]) => {
-        this._stopPollingData();
-        if (newAddress === undefined) return this._resetState();
-        this._initialize(newAddress);
-      });
+      if (!this._onAccounts) {
+        this._onAccounts = ([newAddress]) => {
+          this._stopPollingData();
+          if (newAddress === undefined) return this._resetState();
+          this._initialize(newAddress);
+        };
+        window.ethereum.on("accountsChanged", this._onAccounts);
+      }
       
       // Listen for network changes
       window.ethereum.on("chainChanged", (chainId) => {
@@ -235,11 +240,8 @@ export class Dapp extends React.Component {
     } catch (error) {
       if (error.code === ERROR_CODE_TX_REJECTED_BY_USER || error.cancelled) return;
       console.error("Transfer failed:", error);
-      this.setState({
-        transactionError: error.submittedHash
-          ? new Error("Your transfer was sent, but isn't confirmed yet. Don't send it again.")
-          : error
-      });
+      if (error.submittedHash) return; // it was sent; the form shows it as confirming
+      this.setState({ transactionError: error });
     } finally {
       // A later send may be showing its own message by now.
       this.setState((s) => (s.txBeingSent === submitted ? { txBeingSent: undefined } : null));

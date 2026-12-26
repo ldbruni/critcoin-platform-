@@ -28,6 +28,10 @@ See [ARCHITECTURE.md](ARCHITECTURE.md), "Balance authority".
 
 ## Related rules
 
+- **A reported send counts only once the chain confirms it.** The browser's
+  report goes to `PendingSend` and changes no balance or total.
+  `backend/lib/sends.js` checks it against the chain and records it through the
+  same import as the sync. Never write a `Transaction` from a browser's word.
 - **Never fabricate a transaction hash.** Store the real one or `null`. A null is
   a meaningful signal that a row is off-chain; a fake hash is a lie that resolves
   to nothing on Etherscan. (The pre-refactor code did this — see
@@ -48,16 +52,20 @@ holding CritCoin is a score, not a permission. Every roster read goes through
 `backend/lib/whitelist.js`, which normalizes addresses to lowercase on write and
 read alike; never query the `Whitelist` collection directly.
 
-- **The `main` whitelist gates on claimed address; real enforcement depends on
-  SIWE from the security branch, merged later.**
+- **Who is asking comes from the sign-in, never from the request.** Every write
+  and private read uses `req.wallet`, set by `loadSession` in
+  `backend/lib/session.js` from a signed-in session. Never act on a wallet taken
+  from a body, query, path or header: a new write route needs `requireSignIn` or
+  `requireAdmin`, and there is no development bypass.
+  `verify-critique-limit.js --part access` finds every route and fails if one
+  is missing it.
 - **The public Feed API never carries authorship.** Every public feed
   response goes through `toPublicPost` in `backend/lib/feed.js`; never spread a
   `FeedPost` into one, and never put a wallet in a feed image's public id. See
   ARCHITECTURE.md, "Feed authorship".
-- **Never import from `security-hardening`.** That branch is quarantined —
-  `requireAdmin`, `middleware/auth`, SIWE, its `SystemSettings`. Needing any of
-  them means the wrong thing is being built. Admin routes use the existing
-  `ADMIN_WALLET` signed-message check.
+- **Never import from `security-hardening`.** That branch is quarantined and far
+  behind `main`. Sign-in on `main` was written separately
+  (`backend/lib/session.js`); nothing depends on that branch.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md), "Whitelist admission".
 

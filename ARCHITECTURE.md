@@ -91,8 +91,8 @@ take a student past 10,000.** Both send forms ask the server first
   transfer can't be taken back. That is why these routes have their own rate
   limit: the site-wide one counts by address, and a class shares one.
 - **It guards against mistakes, not a determined student.** `Token.sol` has no
-  limit, and `main` trusts the claimed wallet (see "Whitelist admission").
-  Transfers that skip the site really happened, so they are imported in full and
+  limit. Holds belong to the signed-in sender, so nobody can use up or free
+  someone else's limit (see "Signing in"). Transfers that skip the site really happened, so they are imported in full and
   only reported to the admin. Nothing is rejected, trimmed or hidden.
 
 ---
@@ -113,24 +113,55 @@ Admission is now a single question, asked in one place
 roster? The `Whitelist` collection answers it, addresses are normalized to
 lowercase on every read and write, and the check is **unconditional** — there is
 no setting that turns it off. The instructor manages the roster from the admin
-panel, behind the same `ADMIN_WALLET` signed-message check as every other admin
-action.
+panel, behind the same admin sign-in as every other admin action.
 
 The check runs on every post and submission, not only at signup, so removing a
 wallet from the roster takes effect immediately.
 
-### The limitation
+The address checked is the one that signed in, not one the request names.
 
-**This gates on the address the client claims.** `main` has no sessions and no
-signature on ordinary student requests: the browser sends `authorWallet` and the
-server believes it. The whitelist reliably stops honest users from acting outside
-the roster, but it is **not cryptographically enforced** — a forged address
-bypasses it.
+---
 
-That is an accepted trade for now. Cryptographic enforcement arrives with the
-SIWE sessions on the quarantined `security-hardening` branch, merged later; when
-they land, these same checks bind to a verified session identity instead of a
-claimed one. Nothing here depends on that branch.
+## Signing in
+
+**A wallet address is public, so claiming one proves nothing.** Each person signs
+one message when they connect. It costs no gas and moves nothing. The server
+then knows who is asking for 12 hours ([backend/lib/session.js](backend/lib/session.js)).
+
+- **The message** is standard EIP-4361, so MetaMask itself warns if another site
+  asks for it. The server writes it, for one wallet, one site and one use within
+  10 minutes; a signature can't be replayed or carried over from elsewhere.
+- **A bearer token, not a cookie.** The site and the API are on different
+  domains, and phone wallet browsers block third-party cookies. The token stays
+  in the browser; the database keeps only its hash.
+- **One check for everyone.** `requireSignIn` and `requireAdmin` guard routes.
+  The admin is whoever signed in with `ADMIN_WALLET`. If the check errors, the
+  answer is 503, not access. No environment skips it.
+- **A request that names someone else is refused** (403), not quietly carried
+  out as the signed-in person: the page and the sign-in disagree, and the student
+  should see that.
+- **Signing in is a visible step.** An earlier attempt (August 2026) asked for
+  the signature in the background, inside the first post. Its preview site was
+  talking to a server without the sign-in route, so the request for the message
+  failed, MetaMask was never asked, and the page said only "Error submitting
+  post". Now a bar says what is happening, and every failure has its own message
+  and a retry ([frontend/src/components/SignInBar.js](frontend/src/components/SignInBar.js)).
+- **Never after coins have moved.** A send checks that the sign-in has at least
+  15 minutes left before MetaMask opens. Nothing asks for a signature afterwards.
+
+## Confirming a send
+
+**A hash from the browser is a claim, not a record.** It is public and easy to
+invent, copy or misdescribe. A report is stored as a `PendingSend`, which moves no balance
+and no project total. Every 10 seconds the server compares waiting reports with
+the transfers of this contract on Etherscan: same sender, recipient and amount,
+the project belongs to the recipient, and it isn't from an earlier semester.
+Then it is imported exactly as the chain sync would import it. `txHash` is
+unique, so whichever comes first is the one that counts.
+
+The student's own limit counts the send at once, from its hold. The project total
+waits for the chain. If Etherscan is slow or down, the report keeps waiting and
+the student is told that the coins were sent and not to send them again.
 
 ---
 
@@ -152,14 +183,9 @@ can read it in the browser's network tab. So the guarantee lives on the server:
 - **Image URLs carry no identity.** Feed images get random Cloudinary public
   ids; the project uploader's `project_<wallet>_…` naming would put the author
   in every URL.
-- **Own posts need a signature.** On `main` a request's wallet is whatever the
-  client claims (see "Whitelist admission"). A "posts by wallet X" endpoint
-  that believed the claim would let anyone map the whole feed by querying each
-  roster wallet. So `POST /api/feed/mine` requires a `personal_sign` by that
-  wallet — the same `verifyMessage` check the admin routes use — valid for 12
-  hours so a student signs once per session. Posting itself still trusts the
-  claimed wallet, like every other student write on `main`; a forged post is
-  a roster problem, not a privacy leak.
+- **Own posts need a sign-in.** A "posts by wallet X" endpoint that believed the
+  request would let anyone map the whole feed by asking for each roster wallet.
+  `GET /api/feed/mine` takes no wallet: it answers for whoever signed in.
 - **The archive keeps authorship but serves it only to the admin.** See
   [ARCHIVE-MANIFEST.md](ARCHIVE-MANIFEST.md).
 
@@ -169,7 +195,7 @@ still correlate timing. There is no reveal flow because nothing was ever hidden
 server-side.
 
 The quota (posts today / this run) is computed server-side in the class time
-zone (`feedTimeZone`, default `America/New_York`) and shown only to the signed
+zone (`feedTimeZone`, default `America/New_York`) and shown only to the signed-in
 poster and the admin.
 
 ---

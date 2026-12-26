@@ -13,19 +13,18 @@ const router = express.Router();
 const crypto = require("crypto");
 const mongoose = require("mongoose");
 const multer = require("multer");
-const { ethers } = require("ethers");
 const FeedPost = require("../models/FeedPost");
-const { isWhitelisted, normalizeWallet, NOT_WHITELISTED_MESSAGE } = require("../lib/whitelist");
+const { isWhitelisted, NOT_WHITELISTED_MESSAGE } = require("../lib/whitelist");
 const { uploadImage, isAcceptedImage } = require("../lib/images");
 const { getFeedConfig, computeQuota, toPublicPost } = require("../lib/feed");
 const { requirePageVisible } = require("../lib/pageVisibility");
+const { requireSignIn, claimsAnother } = require("../lib/session");
 
 const MAX_IMAGES = 4;
 const MAX_TEXT = 2000;
 const PAGE_SIZE = 20;
 const MAX_PAGE_SIZE = 50;
 const MINE_LIMIT = 500; // a full run at quota is ~140
-const MINE_SIGNATURE_TTL = 12 * 60 * 60 * 1000;
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -87,9 +86,8 @@ router.get("/", async (req, res) => {
 });
 
 // POST a new feed post. Roster membership is the only requirement (no profile,
-// no balance) - see ARCHITECTURE.md, "Whitelist admission". Like every student
-// write on main, this trusts the claimed wallet.
-router.post("/", (req, res, next) => {
+// no balance) - see ARCHITECTURE.md, "Whitelist admission".
+router.post("/", requireSignIn, (req, res, next) => {
   upload.array("images", MAX_IMAGES)(req, res, (err) => {
     if (!err) return next();
     const message = err.code === "LIMIT_FILE_SIZE" ? "Each image must be 10MB or smaller"
@@ -98,11 +96,11 @@ router.post("/", (req, res, next) => {
     res.status(400).json({ error: message });
   });
 }, async (req, res) => {
-  const wallet = normalizeWallet(req.body.wallet);
+  if (claimsAnother(req, res, req.body.wallet)) return;
+  const { wallet } = req;
   const text = String(req.body.text || "").trim();
   const files = req.files || [];
 
-  if (!wallet) return res.status(400).json({ error: "Wallet required" });
   if (!text && files.length === 0) return res.status(400).json({ error: "A post needs text or an image" });
   if (text.length > MAX_TEXT) return res.status(400).json({ error: `Text is limited to ${MAX_TEXT} characters` });
 
@@ -136,47 +134,12 @@ router.post("/", (req, res, next) => {
   }
 });
 
-// Verify that the caller controls `wallet`: a personal_sign over a short JSON
-// message naming this purpose and wallet, valid for 12 hours so a student
-// signs once per session rather than once per request.
-//
-// Without this, "my posts for wallet X" would be a public lookup, and anyone
-// could reconstruct the whole feed's authorship by querying each roster
-// wallet. Same verifyMessage pattern as the ADMIN_WALLET check.
-function verifyWalletSignature(wallet, message, signature) {
-  if (!message || !signature) return "Signature required";
-  let data;
-  try {
-    data = JSON.parse(message);
-  } catch (e) {
-    return "Invalid message format";
-  }
-  if (data.purpose !== "critcoin-feed-mine" || normalizeWallet(data.wallet) !== wallet) {
-    return "Message does not match this request";
-  }
-  const age = Date.now() - Number(data.issuedAt);
-  if (!Number.isFinite(age) || age > MINE_SIGNATURE_TTL || age < -5 * 60 * 1000) {
-    return "Signature expired - sign in again";
-  }
-  try {
-    if (ethers.utils.verifyMessage(message, signature).toLowerCase() !== wallet) {
-      return "Signature does not match wallet";
-    }
-  } catch (e) {
-    return "Invalid signature";
-  }
-  return null;
-}
-
-// POST (not GET, to keep the signature out of URLs and logs): the signed-in
-// student's own posts, plus their quota. This is the only student-facing
-// route that ties posts to a wallet, and it answers only for the signer.
-router.post("/mine", async (req, res) => {
-  const wallet = normalizeWallet(req.body.wallet);
-  if (!wallet) return res.status(400).json({ error: "Wallet required" });
-
-  const problem = verifyWalletSignature(wallet, req.body.message, req.body.signature);
-  if (problem) return res.status(401).json({ error: problem });
+// The signed-in student's own posts, plus their quota. This is the only
+// student-facing route that ties posts to a wallet, and it answers only for the
+// wallet that signed in. If it took an address instead, anyone could rebuild
+// the whole feed's authorship by asking for each student in turn.
+router.get("/mine", requireSignIn, async (req, res) => {
+  const { wallet } = req;
 
   try {
     const [posts, config] = await Promise.all([

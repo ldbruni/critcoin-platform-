@@ -11,7 +11,9 @@ import Leaderboard from "./pages/Leaderboard";
 import Prediction from "./pages/Prediction";
 import Feed from "./pages/Feed";
 import ThemeScope from "./theme/ThemeScope";
-import { fetchPageVisibility, isPageVisible, setViewerWallet } from "./utils/pageVisibility";
+import SignInBar from "./components/SignInBar";
+import { fetchPageVisibility, isPageVisible } from "./utils/pageVisibility";
+import { useSession, watchWallet } from "./utils/session";
 // Order matters, and so does the fact that index.js imports this module before
 // bootstrap.css: the theme rules must keep landing ahead of bootstrap so it
 // wins the same element-selector ties it wins today. See styles/TOKENS.md.
@@ -123,7 +125,7 @@ function ReloadIntoArchive() {
 
 // Everything inside the Router. Visibility is re-read on every navigation, so
 // an admin's toggle reaches students on their next click, with no redeploy.
-function AppShell({ isAdmin }) {
+function AppShell({ isAdmin, accountChanges }) {
   const location = useLocation();
   const [visibility, setVisibility] = useState(null);
 
@@ -140,9 +142,12 @@ function AppShell({ isAdmin }) {
   // own sibling v2 scope. The archive is not a route of this app: /archive is
   // served by the frozen archive bundle (src/archive), loaded on a full page
   // load by index.js.
+  //
+  // Switching accounts in MetaMask starts the page over, so nothing from the old
+  // account is left on it. Home follows the switch by itself.
   const pageV2 = (element) => (
     <ThemeScope theme="v2" pageLevel>
-      {element}
+      <React.Fragment key={location.pathname === "/" ? "home" : accountChanges}>{element}</React.Fragment>
     </ThemeScope>
   );
   const gated = (page, element) => pageV2(
@@ -153,6 +158,7 @@ function AppShell({ isAdmin }) {
     <>
       <ThemeScope theme="v2">
         <Navigation isAdmin={isAdmin} visibility={visibility} />
+        <SignInBar />
       </ThemeScope>
       <Routes>
         <Route path="/" element={pageV2(<Dapp />)} />
@@ -173,56 +179,14 @@ function AppShell({ isAdmin }) {
 }
 
 export default function App() {
-  const [wallet, setWallet] = useState(null);
-  const [isAdmin, setIsAdmin] = useState(false);
-
-  useEffect(() => {
-    const checkWallet = async () => {
-      if (window.ethereum) {
-        try {
-          const accounts = await window.ethereum.request({ method: 'eth_accounts' });
-          if (accounts.length > 0) {
-            const currentWallet = accounts[0];
-            setWallet(currentWallet);
-            setViewerWallet(currentWallet);
-            const isAdminWallet = currentWallet.toLowerCase() === ADMIN_WALLET;
-            setIsAdmin(isAdminWallet);
-            console.log('Initial wallet check:', currentWallet);
-            console.log('Admin wallet expected:', ADMIN_WALLET);
-            console.log('Is admin?', isAdminWallet);
-          }
-        } catch (error) {
-          console.error("Error checking wallet:", error);
-        }
-      }
-    };
-
-    checkWallet();
-
-    // Listen for account changes
-    if (window.ethereum) {
-      window.ethereum.on('accountsChanged', (accounts) => {
-        if (accounts.length > 0) {
-          const currentWallet = accounts[0];
-          setWallet(currentWallet);
-          setViewerWallet(currentWallet);
-          const isAdminWallet = currentWallet.toLowerCase() === ADMIN_WALLET;
-          setIsAdmin(isAdminWallet);
-          console.log('Wallet connected:', currentWallet);
-          console.log('Admin wallet expected:', ADMIN_WALLET);
-          console.log('Is admin?', isAdminWallet);
-        } else {
-          setWallet(null);
-          setViewerWallet(null);
-          setIsAdmin(false);
-        }
-      });
-    }
-  }, []);
+  // The connected account, not a proven one: this only decides which links and
+  // notices to show. The server checks who is signed in.
+  const { wallet, accountChanges } = useSession();
+  useEffect(watchWallet, []);
 
   return (
     <Router>
-      <AppShell isAdmin={isAdmin} />
+      <AppShell isAdmin={wallet === ADMIN_WALLET} accountChanges={accountChanges} />
     </Router>
   );
 }

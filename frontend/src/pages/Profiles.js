@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { fetchBalance } from "../utils/balance";
+import { authorizedFetch, connectAccount, sessionHeaders, SignInStopped } from "../utils/session";
 
 // Debug environment variables
 console.log("🔍 Environment debug:");
@@ -45,10 +46,10 @@ export default function Profiles() {
     }
   };
 
-  const connectWallet = async () => {
+  const connectWallet = async (event) => {
     try {
       console.log("🔗 Connecting wallet...");
-      const [addr] = await window.ethereum.request({ method: "eth_requestAccounts" });
+      const addr = await connectAccount(event);
       console.log("👤 Connected address:", addr);
       
       // Check network
@@ -79,7 +80,7 @@ export default function Profiles() {
       setBalance(balanceNumber);
 
       console.log("👤 Fetching profile...");
-      const res = await fetch(`${API.profiles}/${addr}`);
+      const res = await fetch(`${API.profiles}/${addr}`, { headers: sessionHeaders() });
       if (res.ok) {
         const data = await res.json();
         setProfile(data);
@@ -216,7 +217,7 @@ export default function Profiles() {
         }
       }
 
-      const res = await fetch(endpoint, {
+      const res = await authorizedFetch(endpoint, {
         method: "POST",
         body: formData // Don't set Content-Type header, let browser set it
       });
@@ -246,11 +247,10 @@ export default function Profiles() {
         }
       }
     } catch (err) {
+      if (err instanceof SignInStopped) return; // the sign-in bar says why
       console.error("Profile submit error:", err);
       if (err.name === 'NetworkError' || err.message.includes('fetch')) {
         alert('❌ Network error. Please check your internet connection and try again.');
-      } else if (err.message.includes('signature')) {
-        alert('❌ Signature error. Please make sure your wallet is connected and try again.');
       } else {
         alert('❌ An unexpected error occurred. Please try again.');
       }

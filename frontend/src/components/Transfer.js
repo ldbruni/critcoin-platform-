@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { utils as ethersUtils } from "ethers";
-import { CritiqueAllowance, CritiqueSendMessage, useCritiqueSend } from "./CritiqueLimit";
+import { CritiqueAllowance, CritiqueSendMessage, SendProgress, useCritiqueSend } from "./CritiqueLimit";
 
 const FORM_ID = "home";
 
@@ -11,7 +11,7 @@ export function Transfer({ wallet, transferTokens, tokenSymbol }) {
   const submit = (to, amount) => {
     setLast({ to, amount });
     // MetaMask opens only if the critique limit allows it (utils/critiqueSend.js).
-    transferTokens((onSubmitted) => limit.send(FORM_ID, { to, amount, onSubmitted }));
+    transferTokens((onSubmitted) => limit.send(FORM_ID, { to, toName: `${to.slice(0, 6)}...${to.slice(-4)}`, amount, onSubmitted }));
   };
 
   return (
@@ -75,6 +75,7 @@ export function Transfer({ wallet, transferTokens, tokenSymbol }) {
             recipient="this address"
             onRetry={() => submit(last.to, last.amount)}
           />
+          <SendProgress limit={limit} />
         </div>
       </form>
     </div>

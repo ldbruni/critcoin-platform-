@@ -5,6 +5,7 @@ const Prediction = require("../models/Prediction");
 const Profile = require("../models/Profiles");
 const SystemSettings = require("../models/SystemSettings");
 const { requirePageVisible } = require("../lib/pageVisibility");
+const { requireSignIn, claimsAnother } = require("../lib/session");
 
 // Every route here is the live Prediction page's API; while the page is hidden
 // only the admin gets through. The archive reads predictions through
@@ -13,12 +14,11 @@ router.use(requirePageVisible("prediction"));
 
 // Validation middleware
 const validatePrediction = [
-  body('predictorWallet').isEthereumAddress().withMessage('Invalid predictor wallet address'),
   body('predictedWallet').isEthereumAddress().withMessage('Invalid predicted wallet address'),
   body('projectNumber').optional().isInt({ min: 2, max: 5 }).withMessage('Project number must be 2, 3, 4, or 5')
 ];
 
-// GET public prediction enabled settings — MUST be before /check/:wallet
+// GET public prediction enabled settings — public
 router.get("/settings", async (req, res) => {
   try {
     const keys = ["predictionEnabled2", "predictionEnabled3", "predictionEnabled4", "predictionEnabled5"];
@@ -65,10 +65,10 @@ router.get("/", async (req, res) => {
   }
 });
 
-// GET check if user has already made a prediction (filter by project)
-router.get("/check/:wallet", async (req, res) => {
+// GET the signed-in student's own prediction (filter by project)
+router.get("/mine", requireSignIn, async (req, res) => {
   try {
-    const wallet = req.params.wallet.toLowerCase();
+    const wallet = req.wallet;
     const projectNumber = parseInt(req.query.project) || 2;
     const prediction = await Prediction.findOne({
       predictorWallet: wallet,
@@ -100,14 +100,15 @@ router.get("/check/:wallet", async (req, res) => {
 });
 
 // POST create a new prediction (ONE TIME PER PROJECT)
-router.post("/", validatePrediction, async (req, res) => {
+router.post("/", requireSignIn, validatePrediction, async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
     return res.status(400).json({ errors: errors.array() });
   }
 
-  const { predictorWallet, predictedWallet, projectNumber = 2 } = req.body;
-  const predictorLower = predictorWallet.toLowerCase();
+  if (claimsAnother(req, res, req.body.predictorWallet)) return;
+  const { predictedWallet, projectNumber = 2 } = req.body;
+  const predictorLower = req.wallet;
   const predictedLower = predictedWallet.toLowerCase();
 
   try {

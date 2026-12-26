@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { fetchBalance } from "../utils/balance";
+import { authorizedFetch, connectAccount, sessionHeaders, SignInStopped, useSession } from "../utils/session";
 import { decodeText } from "../utils/decodeText";
 // import { UpvoteEmoji, DownvoteEmoji } from "../components/Emoji";
 
@@ -23,14 +24,17 @@ export default function ForumPage() {
     comments: process.env.REACT_APP_API_URL ? `${process.env.REACT_APP_API_URL}/api/comments` : "http://localhost:3001/api/comments"
   };
 
+  // Again after signing in, for your own votes.
+  const token = useSession().session?.token;
   useEffect(() => {
     fetchPosts();
-  }, []);
+    Object.keys(comments).forEach(fetchComments);
+  }, [token]);
 
   const fetchPosts = async () => {
     try {
       // 1) Load posts
-      const res = await fetch(API.posts);
+      const res = await fetch(API.posts, { headers: sessionHeaders() });
       if (!res.ok) {
         const t = await res.text();
         console.error("Fetch posts failed:", t);
@@ -82,9 +86,9 @@ export default function ForumPage() {
     }
   };
 
-  const connectWallet = async () => {
+  const connectWallet = async (event) => {
     try {
-      const [addr] = await window.ethereum.request({ method: "eth_requestAccounts" });
+      const addr = await connectAccount(event);
       setWallet(addr);
 
       // Balance comes from the database ledger, not the chain.
@@ -128,7 +132,7 @@ export default function ForumPage() {
     }
 
     try {
-      const res = await fetch(API.posts, {
+      const res = await authorizedFetch(API.posts, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ authorWallet: wallet, content: newPost })
@@ -151,6 +155,7 @@ export default function ForumPage() {
       setNewPost("");
       fetchPosts();
     } catch (err) {
+      if (err instanceof SignInStopped) return; // the sign-in bar says why
       console.error("Network error submitting post:", err);
       if (err.name === 'NetworkError' || err.message.includes('fetch')) {
         alert("❌ Network error. Please check your internet connection and try again.");
@@ -167,7 +172,7 @@ export default function ForumPage() {
     }
 
     try {
-      const res = await fetch(`${API.posts}/vote`, {
+      const res = await authorizedFetch(`${API.posts}/vote`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ postId: id, type, voterWallet: wallet })
@@ -189,6 +194,7 @@ export default function ForumPage() {
 
       fetchPosts();
     } catch (err) {
+      if (err instanceof SignInStopped) return; // the sign-in bar says why
       console.error("Vote error:", err);
       if (err.name === 'NetworkError' || err.message.includes('fetch')) {
         alert("❌ Network error. Please check your internet connection and try again.");
@@ -200,7 +206,7 @@ export default function ForumPage() {
 
   const fetchComments = async (postId) => {
     try {
-      const res = await fetch(`${API.comments}/post/${postId}`);
+      const res = await fetch(`${API.comments}/post/${postId}`, { headers: sessionHeaders() });
       if (res.ok) {
         const data = await res.json();
         setComments(prev => ({ ...prev, [postId]: data }));
@@ -238,7 +244,7 @@ export default function ForumPage() {
     }
 
     try {
-      const res = await fetch(API.comments, {
+      const res = await authorizedFetch(API.comments, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -263,6 +269,7 @@ export default function ForumPage() {
         alert("Failed to post comment: " + error);
       }
     } catch (err) {
+      if (err instanceof SignInStopped) return; // the sign-in bar says why
       console.error("Comment submission error:", err);
       alert("Error posting comment");
     }
@@ -275,7 +282,7 @@ export default function ForumPage() {
     }
 
     try {
-      const res = await fetch(`${API.comments}/${commentId}/vote`, {
+      const res = await authorizedFetch(`${API.comments}/${commentId}/vote`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ wallet, voteType })
@@ -288,6 +295,7 @@ export default function ForumPage() {
         alert("Vote failed: " + error);
       }
     } catch (err) {
+      if (err instanceof SignInStopped) return; // the sign-in bar says why
       console.error("Comment vote error:", err);
       alert("Error voting on comment");
     }
@@ -297,7 +305,7 @@ export default function ForumPage() {
     if (!wallet) return;
 
     try {
-      const res = await fetch(`${API.comments}/${commentId}/unvote`, {
+      const res = await authorizedFetch(`${API.comments}/${commentId}/unvote`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ wallet })
@@ -307,6 +315,7 @@ export default function ForumPage() {
         fetchComments(postId);
       }
     } catch (err) {
+      if (err instanceof SignInStopped) return; // the sign-in bar says why
       console.error("Unvote error:", err);
     }
   };
@@ -511,41 +520,41 @@ export default function ForumPage() {
               <div style={{ display: "flex", gap: "0.75rem" }}>
                 <button 
                   onClick={() => vote(p._id, "up")}
-                  disabled={p.votes && p.votes[wallet?.toLowerCase()] === "up"}
+                  disabled={p.myVote === "up"}
                   className="artistic-btn"
                   style={{ 
-                    background: p.votes && p.votes[wallet?.toLowerCase()] === "up" 
+                    background: p.myVote === "up" 
                       ? 'var(--gradient-secondary)' 
                       : 'rgba(22, 163, 74, 0.1)',
                     border: "2px solid var(--status-positive)",
                     color: "white",
                     padding: "0.5rem 1rem",
-                    cursor: p.votes && p.votes[wallet?.toLowerCase()] === "up" ? "default" : "pointer",
+                    cursor: p.myVote === "up" ? "default" : "pointer",
                     fontSize: "0.8rem",
                     fontFamily: 'var(--font-heading)',
-                    opacity: p.votes && p.votes[wallet?.toLowerCase()] === "up" ? 0.7 : 1
+                    opacity: p.myVote === "up" ? 0.7 : 1
                   }}
-                  title={p.votes && p.votes[wallet?.toLowerCase()] === "up" ? "You upvoted this" : "Upvote"}
+                  title={p.myVote === "up" ? "You upvoted this" : "Upvote"}
                 >
                   ↑ Upvote
                 </button>
                 <button 
                   onClick={() => vote(p._id, "down")}
-                  disabled={p.votes && p.votes[wallet?.toLowerCase()] === "down"}
+                  disabled={p.myVote === "down"}
                   className="artistic-btn"
                   style={{ 
-                    background: p.votes && p.votes[wallet?.toLowerCase()] === "down" 
+                    background: p.myVote === "down" 
                       ? 'var(--gradient-primary)' 
                       : 'rgba(220, 38, 38, 0.1)',
                     border: "2px solid var(--status-negative)",
                     color: "white",
                     padding: "0.5rem 1rem",
-                    cursor: p.votes && p.votes[wallet?.toLowerCase()] === "down" ? "default" : "pointer",
+                    cursor: p.myVote === "down" ? "default" : "pointer",
                     fontSize: "0.8rem",
                     fontFamily: 'var(--font-heading)',
-                    opacity: p.votes && p.votes[wallet?.toLowerCase()] === "down" ? 0.7 : 1
+                    opacity: p.myVote === "down" ? 0.7 : 1
                   }}
-                  title={p.votes && p.votes[wallet?.toLowerCase()] === "down" ? "You downvoted this" : "Downvote"}
+                  title={p.myVote === "down" ? "You downvoted this" : "Downvote"}
                 >
                   ↓ Downvote
                 </button>
@@ -713,7 +722,7 @@ export default function ForumPage() {
                       <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                         <button
                           onClick={() => {
-                            const hasUpvoted = comment.upvotes?.includes(wallet?.toLowerCase());
+                            const hasUpvoted = comment.myVote === "up";
                             if (hasUpvoted) {
                               unvoteComment(comment._id, p._id);
                             } else {
@@ -722,7 +731,7 @@ export default function ForumPage() {
                           }}
                           disabled={!wallet}
                           style={{
-                            background: comment.upvotes?.includes(wallet?.toLowerCase())
+                            background: comment.myVote === "up"
                               ? 'rgba(22, 163, 74, 0.3)'
                               : 'rgba(22, 163, 74, 0.1)',
                             border: '1px solid var(--status-positive)',
@@ -734,12 +743,12 @@ export default function ForumPage() {
                             fontFamily: 'var(--font-heading)'
                           }}
                         >
-                          ↑ {comment.upvotes?.length || 0}
+                          ↑ {comment.upvotes || 0}
                         </button>
 
                         <button
                           onClick={() => {
-                            const hasDownvoted = comment.downvotes?.includes(wallet?.toLowerCase());
+                            const hasDownvoted = comment.myVote === "down";
                             if (hasDownvoted) {
                               unvoteComment(comment._id, p._id);
                             } else {
@@ -748,7 +757,7 @@ export default function ForumPage() {
                           }}
                           disabled={!wallet}
                           style={{
-                            background: comment.downvotes?.includes(wallet?.toLowerCase())
+                            background: comment.myVote === "down"
                               ? 'rgba(220, 38, 38, 0.3)'
                               : 'rgba(220, 38, 38, 0.1)',
                             border: '1px solid var(--status-negative)',
@@ -760,7 +769,7 @@ export default function ForumPage() {
                             fontFamily: 'var(--font-heading)'
                           }}
                         >
-                          ↓ {comment.downvotes?.length || 0}
+                          ↓ {comment.downvotes || 0}
                         </button>
 
                         <span style={{
@@ -910,7 +919,7 @@ export default function ForumPage() {
                         <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                           <button
                             onClick={() => {
-                              const hasUpvoted = reply.upvotes?.includes(wallet?.toLowerCase());
+                              const hasUpvoted = reply.myVote === "up";
                               if (hasUpvoted) {
                                 unvoteComment(reply._id, p._id);
                               } else {
@@ -919,7 +928,7 @@ export default function ForumPage() {
                             }}
                             disabled={!wallet}
                             style={{
-                              background: reply.upvotes?.includes(wallet?.toLowerCase())
+                              background: reply.myVote === "up"
                                 ? 'rgba(22, 163, 74, 0.3)'
                                 : 'rgba(22, 163, 74, 0.1)',
                               border: '1px solid var(--status-positive)',
@@ -930,12 +939,12 @@ export default function ForumPage() {
                               cursor: wallet ? 'pointer' : 'not-allowed'
                             }}
                           >
-                            ↑ {reply.upvotes?.length || 0}
+                            ↑ {reply.upvotes || 0}
                           </button>
 
                           <button
                             onClick={() => {
-                              const hasDownvoted = reply.downvotes?.includes(wallet?.toLowerCase());
+                              const hasDownvoted = reply.myVote === "down";
                               if (hasDownvoted) {
                                 unvoteComment(reply._id, p._id);
                               } else {
@@ -944,7 +953,7 @@ export default function ForumPage() {
                             }}
                             disabled={!wallet}
                             style={{
-                              background: reply.downvotes?.includes(wallet?.toLowerCase())
+                              background: reply.myVote === "down"
                                 ? 'rgba(220, 38, 38, 0.3)'
                                 : 'rgba(220, 38, 38, 0.1)',
                               border: '1px solid var(--status-negative)',
@@ -955,7 +964,7 @@ export default function ForumPage() {
                               cursor: wallet ? 'pointer' : 'not-allowed'
                             }}
                           >
-                            ↓ {reply.downvotes?.length || 0}
+                            ↓ {reply.downvotes || 0}
                           </button>
 
                           <span style={{
