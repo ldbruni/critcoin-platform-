@@ -25,7 +25,7 @@ export function Page({ title, aside, before, children }) {
 }
 
 export const Who = ({ wallet, name, balance }) => (
-  <p><strong>{name || wallet}</strong> — {balance.toLocaleString()} CritCoin</p>
+  <p className="address-line"><strong>{name || wallet}</strong> — {balance.toLocaleString()} CritCoin</p>
 );
 
 export const Connect = ({ onConnect, children }) => (

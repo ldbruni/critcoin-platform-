@@ -18,7 +18,7 @@ function Quota({ quota, onReveal, revealing }) {
   if (!quota) {
     return (
       <div className="row quota">
-        <p>Sign in to see your posts and today's count.</p>
+        <p>See your posts and today's count.</p>
         <button type="button" className="btn" onClick={onReveal} disabled={revealing}>{revealing ? "Loading…" : "Show my count"}</button>
       </div>
     );

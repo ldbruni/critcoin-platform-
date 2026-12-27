@@ -243,8 +243,8 @@ export default function Explorer() {
           <p className="lead">{tx.amount.toLocaleString()} CritCoin</p>
           <dl className="facts">
             <dt>Type</dt><dd>{getTxLabel(tx)}, {tx.status}</dd>
-            <dt>From</dt><dd>{tx.fromName}<br /><AddressLink address={tx.fromWallet} short={false} /></dd>
-            <dt>To</dt><dd>{tx.toName}<br /><AddressLink address={tx.toWallet} short={false} /></dd>
+            <dt>From</dt><dd>{tx.fromName}{tx.fromWallet !== "system" && <><br /><AddressLink address={tx.fromWallet} short={false} /></>}</dd>
+            <dt>To</dt><dd>{tx.toName}{tx.toWallet !== "system" && <><br /><AddressLink address={tx.toWallet} short={false} /></>}</dd>
             <dt>Time</dt><dd>{formatDate(tx.timestamp)}</dd>
             {tx.description && <><dt>Description</dt><dd>{formatDescription(tx.description)}</dd></>}
             <dt>On the blockchain</dt>

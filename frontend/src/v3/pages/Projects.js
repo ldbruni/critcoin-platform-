@@ -348,7 +348,7 @@ export default function Projects() {
               <form className="own-form" onSubmit={handleSubmit}>
                 <label>
                   <span>Project image</span>
-                  Phone photos welcome, 10MB at most.
+                  Phone photos welcome, 10MB at most.{userSubmission && " To save any change, choose the image again, even if it's the same one."}
                   <input type="file" accept="image/*" onChange={handleImageChange} required={!userSubmission} />
                 </label>
                 {(imagePreview || userSubmission?.image) && (

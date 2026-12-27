@@ -106,7 +106,7 @@ function Round({ project, enabled, mine, predictions, profiles, account, onSubmi
               return (
                 <tr key={p._id}>
                   <td><span className="maker"><Face src={p.photo} name={p.name} size={36} /><span><strong>{p.name}</strong><span className="small soft sign">{p.starSign}</span></span></span></td>
-                  <td>{guess ? guess.predictedName : <span className="soft">No prediction yet</span>}</td>
+                  <td>{guess ? guess.predictedName : <span className="soft">{enabled ? "No prediction yet" : "No prediction"}</span>}</td>
                   <td className="votes" aria-label={`${votes} prediction${votes === 1 ? "" : "s"} received`}><span>{votes}</span><i style={{ width: votes * 12 }} /></td>
                 </tr>
               );

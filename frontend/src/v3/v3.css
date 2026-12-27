@@ -132,6 +132,7 @@ label > span { display: block; margin-bottom: 0.25rem; font-weight: 700; }
 .title { font: 400 var(--s6)/0.8 var(--face); }
 .section { font: 400 var(--s4)/1 var(--face); }
 .page-top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 0.75rem 2rem; }
+.page-top p { min-width: 0; overflow-wrap: anywhere; }
 .picker { display: flex; margin-top: 1.5rem; border-block: 1px solid var(--ink); }
 .picker button {
   flex: 1; min-height: 52px; padding: 0.5rem 0.25rem; border: 0; background: none; cursor: pointer;
@@ -471,6 +472,7 @@ input[type="checkbox"] { flex: none; width: 20px; height: 20px; margin: 0; accen
 .sheet .off .name { text-decoration: line-through; }
 .sheet .off td { color: var(--ink-soft); }
 .hex { font-size: var(--s1); overflow-wrap: anywhere; }
+.status { display: inline-block; }
 .status::first-letter { text-transform: uppercase; }
 .acts { display: flex; gap: 0 1rem; }
 .clip { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
@@ -515,11 +517,11 @@ input[type="checkbox"] { flex: none; width: 20px; height: 20px; margin: 0; accen
   .sheet th { display: none; }
   .sheet th:has(button) { display: block; border: 0; padding: 0; }
   .sheet tr { padding-block: 0.75rem; border-bottom: 1px solid var(--hair); }
-  .sheet td, .sheet td.num { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: 0.75rem; width: auto; padding: 0.1875rem 0; border: 0; text-align: left; }
+  .sheet td, .sheet td.num { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: 0.75rem; width: auto; padding: 0.1875rem 0; border: 0; text-align: left; white-space: normal; }
   .sheet td::before { content: attr(data-label); font-size: var(--s1); color: var(--ink-soft); }
   .sheet td:first-child, .sheet td:not([data-label]) { display: block; }
   .sheet td:first-child::before { content: none; }
-  .count .num { width: 5rem; }
+  .count .num { width: auto; padding-left: 1rem; }
 }
 /* The plate stays in view while the lists scroll under it. */
 @media (min-height: 600px) { .plate { position: sticky; top: 0; z-index: 5; } }
