@@ -11,6 +11,7 @@ import Prediction from "./pages/Prediction";
 import { PageGate } from "./common";
 import Profiles from "./pages/Profiles";
 import Forum from "./pages/Forum";
+import Feed from "./pages/Feed";
 import During from "./pages/During";
 import "./v3.css";
 
@@ -22,6 +23,7 @@ const PAGES = {
   "/prediction": <PageGate page="prediction" title="Prediction"><Prediction /></PageGate>,
   "/profiles": <Profiles />,
   "/forum": <Forum />,
+  "/feed": <PageGate page="feed" title="Feed"><Feed /></PageGate>,
   "/admin/during": <During />
 };
 
