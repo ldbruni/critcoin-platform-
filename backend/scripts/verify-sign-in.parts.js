@@ -139,6 +139,8 @@ async function access(t) {
     assert.strictEqual((await ok(await post(`/api/comments/${benComment._id}/unvote`, {}, Ana))).upvotes, 1);
     assert.strictEqual((await go("DELETE", `/api/comments/${comment._id}`, { headers: await auth(Ana), body: {} })).code, 200);
     await ok(await post("/api/predictions", { predictedWallet: Ben.wallet, projectNumber: 3 }, Ana));
+    assert.strictEqual((await post("/api/predictions", { predictedWallet: Ben.wallet, projectNumber: 4 }, admin)).code, 403, "the instructor predicts");
+    assert.strictEqual((await post("/api/predictions", { predictedWallet: admin.wallet, projectNumber: 4 }, Ana)).code, 400, "the instructor is picked");
     await ok(await post("/api/profiles/update", { name: "Ana", starSign: "Leo" }, Ana));
     await ok(await post(`/api/projects/${(await projectOf(Ana))._id}/rotation`, { rotation: 90 }, Ana));
     await ok(await post(`/api/projects/${benProject._id}/rotation`, { rotation: 0 }, admin));
