@@ -1,12 +1,20 @@
 // The redesigned pages, while v3 is being rolled out. index.js sends their URLs
-// here so they load none of the old site's styles.
+// here so they load none of the old site's styles. Each link is a full page
+// load, so a page never carries anything over from the one before.
 import React from "react";
 import Shell from "./Shell";
 import Projects from "./pages/Projects";
+import Leaderboard from "./pages/Leaderboard";
 import During from "./pages/During";
 import "./v3.css";
 
+const PAGES = {
+  "/projects": <Projects />,
+  "/leaderboard": <Leaderboard />,
+  "/admin/during": <During />
+};
+
 export default function V3Entry() {
-  const admin = window.location.pathname.startsWith("/admin");
-  return <Shell>{admin ? <During /> : <Projects />}</Shell>;
+  const path = window.location.pathname.replace(/(.)\/+$/, "$1");
+  return <Shell>{PAGES[path]}</Shell>;
 }

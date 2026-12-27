@@ -6,7 +6,6 @@ import Profiles from "./pages/Profiles";
 import FormPage from "./pages/FormPage";
 import Explorer from "./pages/Explorer";
 import Admin from "./pages/Admin";
-import Leaderboard from "./pages/Leaderboard";
 import Prediction from "./pages/Prediction";
 import Feed from "./pages/Feed";
 import ThemeScope from "./theme/ThemeScope";
@@ -166,7 +165,7 @@ function AppShell({ isAdmin, accountChanges }) {
         {/* Redesigned: a separate document until v3 is everywhere (index.js). */}
         <Route path="/projects" element={<ReloadDocument />} />
         <Route path="/admin/during" element={<ReloadDocument />} />
-        <Route path="/leaderboard" element={pageV2(<Leaderboard />)} />
+        <Route path="/leaderboard" element={<ReloadDocument />} />
         <Route path="/explorer" element={pageV2(<Explorer />)} />
         <Route path="/admin" element={pageV2(<Admin />)} />
         <Route path="/forum" element={pageV2(<FormPage />)} />
