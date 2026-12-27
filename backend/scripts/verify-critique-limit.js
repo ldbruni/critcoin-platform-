@@ -998,6 +998,32 @@ async function site({ siteDir, Transaction, Project, freshCritique, spend, sends
     assert.strictEqual(await late.getByText("Open in MetaMask").count(), 0);
     await phone.close(); await computer.close();
   });
+  if (runs("home")) await check("the Feed says when it couldn't load, whether refused or never answered, and Retry loads it", async () => {
+    const { page, mm, context } = await openAs(Gus, "/leaderboard");
+    const feed = (url) => url.pathname.startsWith("/api/feed");
+    const down = (r) => r.abort();
+    const silent = () => {};
+    for (const how of [down, silent]) {
+      await page.route(feed, how);
+      await page.goto(SITE + "/feed");
+      await page.getByText("Couldn't load the Feed").waitFor({ timeout: 25000 });
+      await page.getByText("Couldn't load your posts and today's count").waitFor({ timeout: 25000 });
+      assert.strictEqual(await page.getByText("Loading…").count(), 0);
+      await page.getByRole("button", { name: /My posts/ }).click();
+      await expectText(page, "Your posts couldn't be loaded");
+      await page.getByRole("button", { name: "Everyone" }).click();
+      await noSidewaysScroll(page);
+      await page.screenshot({ path: path.join(OUT, "down-feed.png"), fullPage: true });
+      await page.unroute(feed, how);
+      await page.getByRole("button", { name: "Retry" }).last().click();
+      await expectText(page, "No posts yet");
+      await page.getByRole("button", { name: "Retry" }).click();
+      await expectText(page, /posts? (this run|in total)/);
+      assert.strictEqual(await page.getByRole("button", { name: "Retry" }).count(), 0);
+    }
+    assert.deepStrictEqual(mm.asked, [], "a signed-in student was asked to sign again");
+    await context.close();
+  });
   if (runs("home")) await check("a hash that couldn't be reported is delivered when the student comes back", async () => {
     const { page, mm, context } = await openAs(Hal, "/");
     await expectText(page, /10,000 left/);

@@ -12,9 +12,19 @@ const PAGE_SIZE = 24;
 const MAX_IMAGES = 4;
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_TEXT = 2000;
+const GIVE_UP_MS = 15000;
+
+// A dropped connection can leave a request waiting for minutes. After this it
+// counts as failed, so the page can say so. `read` includes reading the answer.
+async function orGiveUp(read) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), GIVE_UP_MS);
+  try { return await read(controller.signal); } finally { clearTimeout(timer); }
+}
 
 // One square for each post due today, filled as you post.
-function Quota({ quota, onReveal, revealing }) {
+function Quota({ quota, failed, onRetry, onReveal, revealing }) {
+  if (!quota && failed) return <LoadFailed what="your posts and today's count" onRetry={onRetry} />;
   if (!quota) {
     return (
       <div className="row quota">
@@ -125,6 +135,7 @@ export default function Feed() {
   const [loadingPage, setLoadingPage] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [mine, setMine] = useState(null); // { posts, quota } once signed in
+  const [mineFailed, setMineFailed] = useState(false);
   const [view, setView] = useState("feed");
   const [open, setOpen] = useState(null);
   const sentinelRef = useRef(null);
@@ -143,9 +154,11 @@ export default function Feed() {
     try {
       const params = new URLSearchParams({ limit: PAGE_SIZE });
       if (cursor) params.set("before", cursor);
-      const res = await fetch(`${API.feed}?${params}`, { headers: sessionHeaders() });
-      if (!res.ok) throw new Error("Failed to load the feed");
-      const body = await res.json();
+      const body = await orGiveUp(async (signal) => {
+        const res = await fetch(`${API.feed}?${params}`, { headers: sessionHeaders(), signal });
+        if (!res.ok) throw new Error("Failed to load the feed");
+        return res.json();
+      });
       if (request !== latestRef.current) return;
       setPosts((prev) => {
         const base = cursor ? prev : [];
@@ -165,8 +178,18 @@ export default function Feed() {
   }, []);
 
   const loadMine = useCallback(async () => {
-    const res = await quietFetch(`${API.feed}/mine`);
-    if (res?.ok) setMine(await res.json());
+    setMineFailed(false);
+    try {
+      const body = await orGiveUp(async (signal) => {
+        const res = await quietFetch(`${API.feed}/mine`, { signal });
+        if (res && !res.ok) throw new Error(`HTTP ${res.status}`);
+        return res && res.json(); // null: signed out meanwhile
+      });
+      if (body) setMine(body);
+    } catch (err) {
+      console.error("My posts fetch error:", err);
+      setMineFailed(true);
+    }
   }, []);
 
   // Again after signing in: a hidden Feed opens for the admin.
@@ -175,7 +198,7 @@ export default function Feed() {
   }, [loadPage, token]);
 
   useEffect(() => {
-    if (token) loadMine().catch(() => {});
+    if (token) loadMine();
     else setMine(null);
   }, [token, loadMine]);
 
@@ -203,7 +226,7 @@ export default function Feed() {
 
   const onPosted = (post) => {
     setPosts((prev) => [post, ...prev]);
-    loadMine().catch(() => {});
+    loadMine();
   };
 
   const shown = view === "mine" ? (mine?.posts || []) : posts;
@@ -213,20 +236,20 @@ export default function Feed() {
       {!wallet ? <Connect onConnect={connectWallet} label="Connect Wallet to post">Anyone in the class can post here.</Connect> : (
         <div className="round two">
           <Composer wallet={wallet} onPosted={onPosted} />
-          <Quota quota={mine?.quota} onReveal={reveal} revealing={Boolean(step || session)} />
+          <Quota quota={mine?.quota} failed={mineFailed} onRetry={loadMine} onReveal={reveal} revealing={Boolean(step || session)} />
         </div>
       )}
 
       {wallet && (
         <div className="picker" role="group" aria-label="Whose posts to show">
           <button type="button" aria-pressed={view === "feed"} onClick={() => setView("feed")}>Everyone</button>
-          <button type="button" aria-pressed={view === "mine"} onClick={() => { setView("mine"); if (!mine) reveal(); }}>
+          <button type="button" aria-pressed={view === "mine"} onClick={() => { setView("mine"); if (!session) reveal(); }}>
             My posts{mine ? ` (${mine.posts.length})` : ""}
           </button>
         </div>
       )}
 
-      {view === "mine" && !mine ? <p className="blank">Sign in to see your posts.</p>
+      {view === "mine" && !mine ? <p className="blank">{!session ? "Sign in to see your posts." : mineFailed ? "Your posts couldn't be loaded. Press Retry above." : "Loading your posts…"}</p>
         : shown.length === 0 && !loadingPage ? (
           loadError && view === "feed" ? <LoadFailed what="the Feed" onRetry={() => loadPage(null)} />
             : <p className="blank">{view === "mine" ? "You haven't posted yet." : "No posts yet. The first one goes here."}</p>
