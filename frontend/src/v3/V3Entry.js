@@ -3,6 +3,7 @@
 // load, so a page never carries anything over from the one before.
 import React from "react";
 import Shell from "./Shell";
+import Home from "./pages/Home";
 import Projects from "./pages/Projects";
 import Leaderboard from "./pages/Leaderboard";
 import Bounties from "./pages/Bounties";
@@ -12,6 +13,7 @@ import During from "./pages/During";
 import "./v3.css";
 
 const PAGES = {
+  "/": <Home />,
   "/projects": <Projects />,
   "/leaderboard": <Leaderboard />,
   "/bounties": <Bounties />,

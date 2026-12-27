@@ -87,8 +87,8 @@ export default function Shell({ children }) {
     <>
       <Nav isAdmin={wallet === ADMIN_WALLET} />
       <SignInBar />
-      {/* Switching accounts in MetaMask starts the page over. */}
-      <React.Fragment key={accountChanges}>{children}</React.Fragment>
+      {/* Switching accounts in MetaMask starts the page over. Home follows it by itself. */}
+      <React.Fragment key={window.location.pathname === "/" ? "home" : accountChanges}>{children}</React.Fragment>
     </>
   );
 }

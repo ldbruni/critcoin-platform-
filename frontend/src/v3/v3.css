@@ -267,6 +267,13 @@ label > span { display: block; margin-bottom: 0.25rem; font-weight: 700; }
   .guesses .votes, .guesses th:last-child { padding-right: 0; text-align: right; }
 }
 
+/* Home */
+.holding { margin-top: 2rem; }
+.amount { font: 700 clamp(4rem, 2rem + 9vw, 9rem)/0.9 var(--text); letter-spacing: -0.04em; margin-left: -0.04em; margin-bottom: 0.75rem; }
+.address-line { overflow-wrap: anywhere; }
+.two { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 0 clamp(2rem, 5vw, 4.5rem); }
+@media (max-width: 719px) { .two { grid-template-columns: minmax(0, 1fr); } }
+
 /* Admin -------------------------------------------------------- */
 .plate { background: var(--ink); color: var(--on-ink); }
 .plate :focus-visible { outline-color: var(--on-ink); }

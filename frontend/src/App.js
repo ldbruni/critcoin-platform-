@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from "react";
 import { BrowserRouter as Router, Routes, Route, Link, useLocation } from "react-router-dom";
-import { Dapp } from "./components/Dapp";
 import Profiles from "./pages/Profiles";
 import FormPage from "./pages/FormPage";
 import Explorer from "./pages/Explorer";
@@ -157,7 +156,7 @@ function AppShell({ isAdmin, accountChanges }) {
         <SignInBar />
       </ThemeScope>
       <Routes>
-        <Route path="/" element={pageV2(<Dapp />)} />
+        <Route path="/" element={<ReloadDocument />} />
         <Route path="/bounties" element={<ReloadDocument />} />
         <Route path="/profiles" element={pageV2(<Profiles />)} />
         {/* Redesigned: a separate document until v3 is everywhere (index.js). */}
