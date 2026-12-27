@@ -1,18 +1,18 @@
 // Projects: every submission on its grid, filled in by its investments.
 import React, { useEffect, useRef, useState } from "react";
-import { fetchBalance } from "../../utils/balance";
+import useAccount from "../account";
 import { cloudinaryVariant, isCloudinaryUrl, projectImageUrl } from "../../utils/cloudinary";
 import { useCritiqueSend } from "../../components/CritiqueLimit";
-import { authorizedFetch, connectAccount, SignInStopped } from "../../utils/session";
+import { authorizedFetch, SignInStopped } from "../../utils/session";
 import { ADMIN_WALLET } from "../Shell";
 import Drift from "../Drift";
 import Work from "../Work";
-import { BASE } from "../common";
+import { BASE, LoadFailed, NeedsProfile, Who } from "../common";
 import { FULL } from "../squares";
 import SendForm, { Budget, closedFor } from "../SendForm";
 import Picture, { received, useInvestments } from "../Picture";
 
-const API = { profiles: `${BASE}/profiles`, projects: `${BASE}/projects`, explorer: `${BASE}/explorer` };
+const API = { projects: `${BASE}/projects`, explorer: `${BASE}/explorer` };
 
 const Address = ({ wallet, children }) => (
   <div className="address"><span title="The author's wallet address">{wallet}</span>{children}</div>
@@ -22,12 +22,12 @@ const RotateButton = ({ onClick }) => (
 );
 
 export default function Projects() {
-  const [wallet, setWallet] = useState(null);
-  const [profile, setProfile] = useState(null);
-  const [balance, setBalance] = useState(0);
+  const account = useAccount();
+  const { wallet, profile, profileState, balance, connect, loadBalance } = account;
   const [activeProject, setActiveProject] = useState(null); // null until we know which critique is open
   const [projects, setProjects] = useState(null); // null while loading
-  const [userSubmission, setUserSubmission] = useState(null);
+  const [userSubmission, setUserSubmission] = useState(null); // theirs, or null for none
+  const [ownState, setOwnState] = useState("loading"); // "loading" | "ready" | "failed"
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState({ title: "", description: "" });
   const [selectedImage, setSelectedImage] = useState(null);
@@ -41,7 +41,7 @@ export default function Projects() {
   const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
-    if (window.ethereum) connectWallet();
+    if (window.ethereum) connect();
   }, []);
 
   useEffect(() => {
@@ -59,6 +59,8 @@ export default function Projects() {
   useEffect(() => {
     shown.current = activeProject;
     setProjects(null);
+    setOwnState("loading");
+    closeForm();
     if (wallet && activeProject) {
       fetchProjects();
       fetchUserSubmission();
@@ -71,34 +73,8 @@ export default function Projects() {
     fetchProjects();
     refreshInvestments();
     fetchInvested24h();
-    fetchBalance(wallet).then(setBalance);
+    loadBalance();
   }, [critiqueLimit.confirmedKey]);
-
-  const connectWallet = async (event) => {
-    try {
-      const addr = await connectAccount(event);
-      setWallet(addr);
-
-      // Balance comes from the database ledger, not the chain.
-      setBalance(await fetchBalance(addr));
-
-      // Load user's profile
-      try {
-        const res = await fetch(`${API.profiles}/${addr}`);
-        if (res.ok) {
-          const prof = await res.json();
-          setProfile(prof);
-        } else {
-          setProfile(null);
-        }
-      } catch (err) {
-        console.error("Profile fetch error:", err);
-        setProfile(null);
-      }
-    } catch (err) {
-      console.error("Wallet connect error:", err);
-    }
-  };
 
   // Invested in the last 24 hours and what's left of the daily allowance,
   // computed server-side from the ledger (Projects-page sends and chain imports).
@@ -128,12 +104,14 @@ export default function Projects() {
   };
 
   const fetchUserSubmission = async () => {
-    if (!wallet) return;
-    
+    const wanted = shown.current;
+    if (!wallet || !wanted) return;
+
     try {
-      const res = await fetch(`${API.projects}/${activeProject}/${wallet}`);
+      const res = await fetch(`${API.projects}/${wanted}/${wallet}`);
+      const submission = res.ok ? await res.json() : null;
+      if (wanted !== shown.current) return;
       if (res.ok) {
-        const submission = await res.json();
         setUserSubmission(submission);
         setForm({
           title: submission.title || "",
@@ -142,9 +120,11 @@ export default function Projects() {
       } else if (res.status === 404) {
         setUserSubmission(null);
         setForm({ title: "", description: "" });
-      }
+      } else throw new Error(`HTTP ${res.status}`);
+      setOwnState("ready");
     } catch (err) {
       console.error("Error fetching user submission:", err);
+      if (wanted === shown.current) setOwnState("failed");
     }
   };
 
@@ -254,7 +234,7 @@ export default function Projects() {
     const amount = sendAmounts[project._id] || "";
 
     if (!profile && !isAdmin) {
-      alert("Create a profile before investing, so your investment can be counted.");
+      alert(profileState !== "ready" ? "Your profile hasn't loaded, so nothing was sent. Check your connection and try again." : "Create a profile before investing, so your investment can be counted.");
       return;
     }
 
@@ -263,7 +243,11 @@ export default function Projects() {
       return;
     }
 
-    if (Number(amount) > Number(balance)) {
+    if (balance === null) {
+      alert("Your balance hasn't loaded, so nothing was sent. Check your connection and try again.");
+      return;
+    }
+    if (Number(amount) > balance) {
       alert("Insufficient balance");
       return;
     }
@@ -318,13 +302,13 @@ export default function Projects() {
       <div className="wrap page">
       <div className="page-top">
         <h1 className="title">Projects</h1>
-        {wallet && <p><strong>{profile?.name || wallet}</strong> — {balance.toLocaleString()} CritCoin</p>}
+        {wallet && <Who account={account} />}
       </div>
 
       {!wallet ? (
         <div className="blank">
           <p>Connect the wallet your instructor added to the class to see everyone's work and invest in it.</p>
-          <div><button type="button" className="btn" onClick={connectWallet}>Connect Wallet</button></div>
+          <div><button type="button" className="btn" onClick={connect}>Connect Wallet</button></div>
         </div>
       ) : (
         <>
@@ -338,9 +322,10 @@ export default function Projects() {
 
           <section className="own">
             <h2 className="section">Your submission</h2>
-            {!profile ? (
-              <p className="blank"><span><a href="/profiles">Create a profile</a> to submit projects.</span></p>
-            ) : userSubmission && !editing ? (
+            {!profile ? <NeedsProfile account={account}>to submit projects.</NeedsProfile>
+            : ownState === "failed" ? <LoadFailed what="your submission" onRetry={fetchUserSubmission} />
+            : ownState === "loading" ? <p className="blank soft" role="status">Loading your submission…</p>
+            : userSubmission && !editing ? (
               <div className="own-work">
                 <Picture key={userSubmission._id} project={userSubmission} investments={investments} sizes="(max-width: 719px) 112px, 260px" />
                 <div>
@@ -383,7 +368,7 @@ export default function Projects() {
             <h2 className="section">All submissions</h2>
             {projects?.length > 0 && <p className="soft">Every investment fills in more of the grid around a work. At {FULL.toLocaleString()} CritCoin it's solid.</p>}
             {closed && projects?.length > 0 && (
-              <div className="flag part">
+              <div className="flag">
                 <p>
                   <strong>You can't send CritCoin to Project {activeProject} right now.</strong> The critique is for Project {critique.project}, so
                   until it ends, sends go only to Project {critique.project} works.
@@ -438,7 +423,7 @@ export default function Projects() {
                       </Address>
                       {project.authorWallet.toLowerCase() !== wallet.toLowerCase() && (
                         <SendForm
-                          limit={critiqueLimit} project={project} max={balance}
+                          limit={critiqueLimit} project={project} max={balance ?? undefined}
                           amount={sendAmounts[project._id] || ""}
                           onAmount={(value) => setSendAmounts((prev) => ({ ...prev, [project._id]: value }))}
                           onSend={() => handleSendCoin(project)}

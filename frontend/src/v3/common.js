@@ -24,9 +24,25 @@ export function Page({ title, aside, before, children }) {
   );
 }
 
-export const Who = ({ wallet, name, balance }) => (
-  <p className="address-line"><strong>{name || wallet}</strong> — {balance.toLocaleString()} CritCoin</p>
-);
+// `account`: from useAccount (account.js).
+export function Who({ account: { wallet, profile, balance, balanceState, loadBalance } }) {
+  return (
+    <div className="address-line" aria-live="polite">
+      <strong>{profile?.name || wallet}</strong>{" — "}
+      {balanceState === "ready" ? `${balance.toLocaleString()} CritCoin`
+        : balanceState === "loading" ? <span className="soft">reading your balance…</span>
+        : <>couldn't read your balance. <button type="button" className="btn-plain" onClick={loadBalance}>Retry</button></>}
+    </div>
+  );
+}
+
+// In place of something only students with a profile can use: the link to make
+// one, but only once the server has said there isn't one.
+export function NeedsProfile({ account: { profileState, loadProfile }, children }) {
+  if (profileState === "failed") return <LoadFailed what="your profile" onRetry={loadProfile} />;
+  if (profileState !== "ready") return <p className="blank soft" role="status">Loading your profile…</p>;
+  return <p className="blank"><span><a href="/profiles">Create a profile</a> {children}</span></p>;
+}
 
 export const Connect = ({ onConnect, children }) => (
   <div className="blank">

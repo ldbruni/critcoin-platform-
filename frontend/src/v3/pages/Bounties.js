@@ -1,13 +1,14 @@
 // Bounties: tasks from the instructor, and what each one pays.
 import React, { useEffect, useState } from "react";
 import useAccount from "../account";
-import { BASE, Connect, LoadFailed, Page, Who } from "../common";
+import { BASE, Connect, LoadFailed, NeedsProfile, Page, Who } from "../common";
 import { TxLink } from "../../components/ChainLink";
 
 const day = (date) => new Date(date).toLocaleDateString();
 
 export default function Bounties() {
-  const { wallet, profile, balance, ready, connect } = useAccount();
+  const account = useAccount();
+  const { wallet, profile, connect } = account;
   const [bounties, setBounties] = useState(null); // null while loading
   const [failed, setFailed] = useState(false);
 
@@ -28,11 +29,9 @@ export default function Bounties() {
   }, []);
 
   return (
-    <Page title="Bounties" aside={wallet && <Who wallet={wallet} name={profile?.name} balance={balance} />}>
+    <Page title="Bounties" aside={wallet && <Who account={account} />}>
       {!wallet && <Connect onConnect={connect}>Connect your wallet to view your profile and participate in bounties.</Connect>}
-      {wallet && ready && !profile && (
-        <p className="blank"><span><a href="/profiles">Create a profile</a> to participate in bounties.</span></p>
-      )}
+      {wallet && !profile && <NeedsProfile account={account}>to participate in bounties.</NeedsProfile>}
 
       {failed ? <LoadFailed what="the bounties" onRetry={load} /> : (
         <section className="round">

@@ -1,9 +1,9 @@
 // Forum: messages to the class, with votes and comments.
 import React, { useEffect, useState } from "react";
-import { fetchBalance } from "../../utils/balance";
 import { decodeText } from "../../utils/decodeText";
-import { authorizedFetch, connectAccount, sessionHeaders, SignInStopped, useSession } from "../../utils/session";
-import { BASE, Connect, Face, LoadFailed, Page, Who } from "../common";
+import useAccount from "../account";
+import { authorizedFetch, sessionHeaders, SignInStopped, useSession } from "../../utils/session";
+import { BASE, Connect, Face, LoadFailed, NeedsProfile, Page, Who } from "../common";
 
 const API = { posts: `${BASE}/posts`, profiles: `${BASE}/profiles`, comments: `${BASE}/comments` };
 
@@ -34,9 +34,8 @@ function CommentVotes({ comment, disabled, onVote, onUnvote, children }) {
 }
 
 export default function Forum() {
-  const [wallet, setWallet] = useState(null);
-  const [profile, setProfile] = useState(null);
-  const [balance, setBalance] = useState(0);
+  const account = useAccount();
+  const { wallet, profile, connect } = account;
   const [posts, setPosts] = useState(null); // null until loaded
   const [failed, setFailed] = useState(false);
   const [newPost, setNewPost] = useState("");
@@ -99,37 +98,6 @@ export default function Forum() {
     } catch (err) {
       console.error("Network error in fetchPosts:", err);
       setFailed(true);
-    }
-  };
-
-  const connectWallet = async (event) => {
-    try {
-      const addr = await connectAccount(event);
-      setWallet(addr);
-
-      // Balance comes from the database ledger, not the chain.
-      setBalance(await fetchBalance(addr));
-
-      // Load user's profile by wallet (OK if 404)
-      try {
-        const res = await fetch(`${API.profiles}/${addr}`);
-        if (res.ok) {
-          const prof = await res.json();
-          setProfile(prof);
-        } else if (res.status === 404) {
-          console.info("No profile found for this wallet yet.");
-          setProfile(null);
-        } else {
-          const t = await res.text();
-          console.error("Profile fetch failed:", t);
-          setProfile(null);
-        }
-      } catch (err) {
-        console.error("Profile fetch network error:", err);
-        setProfile(null);
-      }
-    } catch (err) {
-      console.error("Wallet connect error:", err);
     }
   };
 
@@ -351,8 +319,8 @@ export default function Forum() {
   );
 
   return (
-    <Page title="Forum" aside={wallet && <Who wallet={wallet} name={profile?.name} balance={balance} />}>
-      {!wallet ? <Connect onConnect={connectWallet}>Connect your wallet to post, comment and vote.</Connect>
+    <Page title="Forum" aside={wallet && <Who account={account} />}>
+      {!wallet ? <Connect onConnect={connect}>Connect your wallet to post, comment and vote.</Connect>
         : profile ? (
           <form className="own-form compose" onSubmit={submitPost}>
             <label>
@@ -364,7 +332,7 @@ export default function Forum() {
               <p className={newPost.length > 1800 ? "small" : "small soft"}>{newPost.length.toLocaleString()} of 2,000 characters</p>
             </div>
           </form>
-        ) : <p className="blank"><span><a href="/profiles">Create a profile</a> to post.</span></p>}
+        ) : <NeedsProfile account={account}>to post.</NeedsProfile>}
 
       <section className="round">
         <h2 className="section">Messages</h2>

@@ -12,6 +12,8 @@ import { After, Allowance, Budget, Message, Sends } from "../SendForm";
 
 const ERROR_CODE_TX_REJECTED_BY_USER = 4001;
 const FORM_ID = "home";
+const POLL_MS = 1000;
+const READ_MS = 10 * 1000;
 
 function Transfer({ limit, transferTokens, symbol }) {
   const [last, setLast] = useState({ to: "", amount: "" }); // what was last submitted
@@ -59,7 +61,7 @@ function Transfer({ limit, transferTokens, symbol }) {
   );
 }
 
-function Wallet({ address, token, balance, waitingFor, error, onDismissError, transferTokens }) {
+function Wallet({ address, token, balance, stale, waitingFor, error, onDismissError, transferTokens }) {
   const limit = useCritiqueSend(address);
   return (
     <Page title={token.name} before={<Budget limit={limit} />}>
@@ -68,6 +70,13 @@ function Wallet({ address, token, balance, waitingFor, error, onDismissError, tr
         <p>{token.symbol} in your wallet</p>
         <p className="small soft address-line">{address}</p>
       </section>
+
+      {stale && (
+        <div className="blank flag" role="status">
+          <p>The blockchain can't be reached right now, so this balance may be out of date.</p>
+          {stale}
+        </div>
+      )}
 
       {waitingFor && <p className="blank flag" role="status"><span>Waiting for transaction <strong>{waitingFor}</strong> to be mined.</span></p>}
       {error && (
@@ -106,12 +115,13 @@ export default class Home extends React.Component {
       txBeingSent: undefined,
       transactionError: undefined,
       networkError: undefined,
+      readFailed: false,
     };
     this.state = this.initialState;
   }
 
   render() {
-    const { selectedAddress, tokenData, balance, txBeingSent, transactionError, networkError } = this.state;
+    const { selectedAddress, tokenData, balance, txBeingSent, transactionError, networkError, readFailed } = this.state;
     if (window.ethereum === undefined) {
       return (
         <Page title="CritCoin">
@@ -139,13 +149,25 @@ export default class Home extends React.Component {
         </Page>
       );
     }
+    const retry = <div><button type="button" className="btn" onClick={() => { this.setState({ readFailed: false }); this._read(); }}>Retry</button></div>;
     if (!tokenData || !balance) {
+      if (readFailed) {
+        return (
+          <Page title="CritCoin">
+            <div className="blank flag" role="alert">
+              <p>Couldn't read your balance from the blockchain, so it isn't shown. Your CritCoin is still in your wallet. Check your connection, and that MetaMask is on Sepolia.</p>
+              {retry}
+            </div>
+          </Page>
+        );
+      }
       return <Page title="CritCoin"><p className="blank" role="status">Reading your balance from the blockchain…</p></Page>;
     }
     return (
       <Wallet
         address={selectedAddress} token={tokenData} balance={balance} waitingFor={txBeingSent}
         error={transactionError && this._getRpcErrorMessage(transactionError)}
+        stale={readFailed && retry}
         onDismissError={() => this._dismissTransactionError()}
         transferTokens={(send) => this._transferTokens(send)}
       />
@@ -200,8 +222,7 @@ export default class Home extends React.Component {
         } else {
           // Reload data when back on Sepolia
           if (this.state.selectedAddress) {
-            this._getTokenData();
-            this._updateBalance();
+            this._read();
           }
         }
       });
@@ -214,7 +235,6 @@ export default class Home extends React.Component {
   _initialize(userAddress) {
     this.setState({ selectedAddress: userAddress });
     this._initializeEthers();
-    this._getTokenData();
     this._startPollingData();
   }
 
@@ -228,8 +248,8 @@ export default class Home extends React.Component {
   }
 
   _startPollingData() {
-    this._pollDataInterval = setInterval(() => this._updateBalance(), 1000);
-    this._updateBalance();
+    this._pollDataInterval = setInterval(() => this._read(), POLL_MS);
+    this._read();
   }
 
   _stopPollingData() {
@@ -243,10 +263,33 @@ export default class Home extends React.Component {
     this.setState({ tokenData: { name, symbol } });
   }
 
+  // The coin's name and your balance. One read at a time; one that gets no answer
+  // is given up on. The page keeps trying by itself either way.
+  async _read() {
+    if (this._reading) return;
+    this._reading = true;
+    let timer;
+    try {
+      const work = async () => { if (!this.state.tokenData) await this._getTokenData(); await this._updateBalance(); };
+      await Promise.race([work(), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("The blockchain didn't answer")), READ_MS); })]);
+      this._misses = 0;
+      this.setState({ readFailed: false });
+    } catch (err) {
+      console.error("Reading the blockchain failed:", err);
+      this._misses = (this._misses || 0) + 1;
+      // With a balance on screen, one missed read in a row of many isn't news.
+      if (!this.state.balance || this._misses >= 3) this.setState({ readFailed: true });
+    } finally {
+      clearTimeout(timer);
+      this._reading = false;
+    }
+  }
+
   async _updateBalance() {
     if (!this.state.selectedAddress || !ethers.utils.isAddress(this.state.selectedAddress)) return;
-    const balance = await this._token.balanceOf(this.state.selectedAddress);
-    this.setState({ balance });
+    const address = this.state.selectedAddress;
+    const balance = await this._token.balanceOf(address);
+    if (address === this.state.selectedAddress) this.setState({ balance });
   }
 
   // `send` comes from the Transfer form. It checks the critique limit, opens
@@ -259,7 +302,7 @@ export default class Home extends React.Component {
         submitted = txHash;
         this.setState({ txBeingSent: txHash });
       });
-      if (hash) await this._updateBalance();
+      if (hash) await this._read();
     } catch (error) {
       if (error.code === ERROR_CODE_TX_REJECTED_BY_USER || error.cancelled) return;
       console.error("Transfer failed:", error);

@@ -26,7 +26,7 @@ function Portrait({ src, name }) {
 
 export default function Profiles() {
   const [wallet, setWallet] = useState(null);
-  const [balance, setBalance] = useState(0);
+  const [balance, setBalance] = useState({ balance: null, balanceState: "loading" });
   const [profile, setProfile] = useState(null);
   const [checked, setChecked] = useState(false); // false, true once the server has said if there's a profile, or "failed"
   const [publicProfiles, setPublicProfiles] = useState(null); // null until loaded
@@ -54,6 +54,13 @@ export default function Profiles() {
     }
   };
 
+  // From the database ledger, not the chain.
+  const loadBalance = async (addr) => {
+    setBalance({ balance: null, balanceState: "loading" });
+    const value = await fetchBalance(addr);
+    setBalance({ balance: value, balanceState: value === null ? "failed" : "ready" });
+  };
+
   const connectWallet = async (event) => {
     try {
       const addr = await connectAccount(event);
@@ -77,8 +84,7 @@ export default function Profiles() {
       
       setWallet(addr);
 
-      // Balance comes from the database ledger, not the chain.
-      setBalance(await fetchBalance(addr));
+      loadBalance(addr);
 
       const res = await fetch(`${API.profiles}/${addr}`, { headers: sessionHeaders() });
       if (res.ok) {
@@ -268,7 +274,7 @@ export default function Profiles() {
   const preview = photoPreview || profile?.photo;
 
   return (
-    <Page title="Profiles" aside={wallet && <Who wallet={wallet} name={profile?.name} balance={balance} />}>
+    <Page title="Profiles" aside={wallet && <Who account={{ wallet, profile, ...balance, loadBalance: () => loadBalance(wallet) }} />}>
       {!wallet ? <Connect onConnect={connectWallet}>Connect your wallet to create or edit your profile.</Connect>
         : checked === "failed" ? <LoadFailed what="your profile" onRetry={() => { setChecked(false); connectWallet(); }} />
         : !checked ? <p className="blank soft" role="status">Loading your profile…</p>

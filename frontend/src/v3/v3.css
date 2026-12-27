@@ -449,6 +449,7 @@ input[type="checkbox"] { flex: none; width: 20px; height: 20px; margin: 0; accen
 .fields .btn-plain, .fields .flag { align-self: end; min-height: 44px; }
 .fields .flag { display: flex; align-items: center; font-weight: 700; }
 .go { display: grid; gap: 0.75rem; justify-items: start; padding-block: 1rem; border-block: 1px solid var(--hair); }
+.all > .flag { margin-top: 1rem; }
 .part { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; max-width: 100%; padding-top: 1rem; border-top: 1px solid var(--ink); }
 .part .go { border-bottom: 0; }
 .none-yet { padding-block: 1rem; border-block: 1px solid var(--hair); }

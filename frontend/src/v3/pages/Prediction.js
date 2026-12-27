@@ -1,7 +1,7 @@
 // Prediction: who will earn the most in each project. One final pick each.
 import React, { useEffect, useState } from "react";
 import useAccount from "../account";
-import { BASE, Connect, Face, LoadFailed, Page, Who } from "../common";
+import { BASE, Connect, Face, LoadFailed, NeedsProfile, Page, Who } from "../common";
 import { authorizedFetch, quietFetch, sessionHeaders, SignInStopped, useSession } from "../../utils/session";
 
 const API = `${BASE}/predictions`;
@@ -11,7 +11,7 @@ const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 function Round({ project, enabled, mine, predictions, profiles, account, onSubmitted }) {
   const [pick, setPick] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const { wallet, profile, ready } = account;
+  const { wallet, profile, profileState } = account;
 
   const submit = async (e) => {
     e.preventDefault();
@@ -67,7 +67,7 @@ function Round({ project, enabled, mine, predictions, profiles, account, onSubmi
 
       <div className="pick">
         {!enabled && <p><strong>Predictions are currently closed</strong></p>}
-        {wallet && ready && !profile ? (
+        {wallet && profileState === "ready" && !profile ? (
           <p><a href="/profiles">Create a profile</a> to make predictions.</p>
         ) : mine ? (
           <div className="maker picked">
@@ -120,7 +120,7 @@ function Round({ project, enabled, mine, predictions, profiles, account, onSubmi
 
 export default function Prediction() {
   const account = useAccount();
-  const { wallet, profile, balance, connect } = account;
+  const { wallet, profileState, connect } = account;
   const [data, setData] = useState(null); // { profiles, predictions, enabled } once loaded
   const [mine, setMine] = useState({}); // keyed by project number
   const [failed, setFailed] = useState(false);
@@ -137,9 +137,9 @@ export default function Prediction() {
         fetch(`${API}/settings`, { headers: sessionHeaders() }),
         ...PROJECTS.map((p) => fetch(`${API}?project=${p}`, { headers: sessionHeaders() }))
       ]);
-      const profiles = profilesRes.ok ? await profilesRes.json() : [];
-      const settings = settingsRes.ok ? await settingsRes.json() : {};
-      const lists = await Promise.all(rounds.map((r) => (r.ok ? r.json() : [])));
+      const bad = [profilesRes, settingsRes, ...rounds].find((r) => !r.ok);
+      if (bad) throw new Error(`HTTP ${bad.status}`); // never shown as "nobody has predicted"
+      const [profiles, settings, ...lists] = await Promise.all([profilesRes, settingsRes, ...rounds].map((r) => r.json()));
       setData({
         profiles,
         predictions: Object.fromEntries(PROJECTS.map((p, i) => [p, lists[i]])),
@@ -161,8 +161,9 @@ export default function Prediction() {
   };
 
   return (
-    <Page title="Prediction" aside={wallet && <Who wallet={wallet} name={profile?.name} balance={balance} />}>
+    <Page title="Prediction" aside={wallet && <Who account={account} />}>
       {!wallet && <Connect onConnect={connect}>Connect your wallet to make predictions and see your picks.</Connect>}
+      {wallet && profileState === "failed" && <NeedsProfile account={account} />}
       {failed ? <LoadFailed what="the predictions" onRetry={load} />
         : !data ? <p className="blank" role="status">Loading predictions…</p>
         : PROJECTS.map((p) => (
