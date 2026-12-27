@@ -21,6 +21,10 @@
 //      unchanged: the archive bundle imports nothing from the live site, and a
 //      build with mutated live styles/components renders identical archive pages.
 //
+// PART means everything the archive holds passed, but it never stored some figures
+// (Fall 2025 and Winter 2026: "not saved for this archive"). Nothing is invented to
+// fill them in.
+//
 // Suspected double sends and ledger-vs-chain mismatches are reported, never failed.
 // Run it after a clear as well: that is what exposes a page still reading live data.
 
@@ -96,7 +100,7 @@ function expectations(archive) {
   };
 }
 
-const check = (id, name) => ({ id, name, passed: true, failures: [], notes: [] });
+const check = (id, name) => ({ id, name, passed: true, failures: [], notes: [], notSaved: [] });
 const fail = (c, msg) => { c.passed = false; c.failures.push(msg); };
 
 // Scroll the whole page so lazy images load, then report broken ones.
@@ -418,7 +422,8 @@ async function checkIsolation(browser, archive, { api, skipBuild, workDir }) {
   }
 
   for (const c of checks) {
-    console.log(`${c.passed ? "PASS" : "FAIL"}  ${c.id}. ${c.name}`);
+    console.log(`${!c.passed ? "FAIL" : c.notSaved.length ? "PART" : "PASS"}  ${c.id}. ${c.name}`);
+    for (const s of c.notSaved) console.log(`        ? not saved for this archive: ${s}`);
     for (const f of c.failures) console.log(`        x ${f}`);
     for (const n of c.notes) console.log(`        - ${n}`);
   }
@@ -427,10 +432,12 @@ async function checkIsolation(browser, archive, { api, skipBuild, workDir }) {
     at: new Date(), passed, comparedWith: data.comparedWith, frontend, api,
     // clear-current accepts this only if the live data still has this fingerprint.
     fingerprint: await sourceFingerprint(),
-    checks: checks.map(({ id, name: n, passed: p, failures }) => ({ id, name: n, passed: p, failures }))
+    checks: checks.map(({ id, name: n, passed: p, failures, notSaved }) => ({ id, name: n, passed: p, failures, ...(notSaved.length && { notSaved }) }))
   };
   fs.writeFileSync(path.join(outDir, "report.json"), JSON.stringify(result, null, 2));
-  console.log(`\n${passed ? "verify-archive PASSED" : "verify-archive FAILED"}   screenshots and report: ${outDir}`);
+  const partial = checks.filter((c) => c.notSaved.length).map((c) => c.id);
+  const except = partial.length ? ` (checks ${partial.join(" and ")} in part: some figures were not saved for this archive)` : "";
+  console.log(`\n${passed ? "verify-archive PASSED" : "verify-archive FAILED"}${except}   screenshots and report: ${outDir}`);
 
   if (flag("--record")) {
     // History is kept; `verification` is the latest run.

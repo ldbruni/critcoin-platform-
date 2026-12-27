@@ -228,6 +228,13 @@ with the review. `verify-archive` reports them and never fails on them.
    live theme, base styles and shared components changed renders byte-identical
    computed styles on every archive page, in v2 and Classic.
 
+**Not saved for this archive.** Fall 2025 and Winter 2026 were archived before the
+site stored source counts, balances, or which project each investment went to.
+The figures can't be recovered, and are never made up. For those two (they have no
+`sourceFingerprint`) checks 1 and 3 print `PART` and name what was not saved,
+instead of failing; everything the archives do hold is still checked. For any
+archive made since, a missing figure is a failure.
+
 The script reads the API's rate-limit headers and waits for the next window
 rather than using it up, so a production run can take over 15 minutes.
 

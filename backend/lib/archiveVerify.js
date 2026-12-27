@@ -17,8 +17,16 @@ const { getBalances } = require("./balances");
 const { CAPTURED, EXCLUDED, liveCounts, sourceFingerprint } = require("./archiveSnapshot");
 const { projectImageUrl } = require("./archiveImages");
 
-const check = (id, name) => ({ id, name, passed: true, failures: [], notes: [] });
+// notSaved: what this archive never stored, so it can't be checked. Reported, and
+// never filled in afterwards.
+const check = (id, name) => ({ id, name, passed: true, failures: [], notes: [], notSaved: [] });
 const fail = (c, msg) => { c.passed = false; c.failures.push(msg); };
+
+// Fall 2025 and Winter 2026 were archived before the site stored a fingerprint,
+// source counts, balances, or which project each investment went to. Every
+// archive made since has a fingerprint, and must have the rest too: for those a
+// missing figure still fails.
+const predatesRecords = (archive) => !archive.sourceFingerprint;
 
 const countComments = (posts) =>
   (posts || []).reduce((n, p) => n + (p.comments || []).reduce((m, c) => m + 1 + (c.replies || []).length, 0), 0);
@@ -37,12 +45,15 @@ async function checkCoverage(archive, { live, manifestText }) {
   const c = check(1, "Record counts per model");
   const collections = (await mongoose.connection.db.listCollections().toArray()).map((x) => x.name).sort();
   const counts = live ? await liveCounts() : archive.sourceCounts;
-  if (!counts) fail(c, "Archive has no recorded sourceCounts and live data no longer matches it");
+  const unsaved = !counts && predatesRecords(archive);
+  if (unsaved) c.notSaved.push("how many records the site had when it was archived");
+  else if (!counts) fail(c, "Archive has no recorded sourceCounts and live data no longer matches it");
   for (const name of collections) {
     if (CAPTURED[name]) {
       const expected = counts?.[name]?.inScope;
       const got = archivedCount(archive, name);
-      if (expected !== got) fail(c, `${name}: archived ${got}, ${live ? "live" : "recorded"} ${expected}`);
+      if (unsaved) c.notes.push(`${name}: ${got} archived`);
+      else if (expected !== got) fail(c, `${name}: archived ${got}, ${live ? "live" : "recorded"} ${expected}`);
       else c.notes.push(`${name}: ${got} archived = ${live ? "live" : "recorded"} in-scope count (${counts[name].total} total)`);
     } else if (EXCLUDED[name]) {
       if (manifestText && !new RegExp("`" + name + "`").test(manifestText)) fail(c, `${name}: excluded in code but not listed in ARCHIVE-MANIFEST.md`);
@@ -68,14 +79,17 @@ async function checkTotals(archive, { live }) {
 
   // Totals: stored total = sum of the archive's own non-duplicate investments.
   const sums = new Map();
-  for (const t of txs) {
-    if (t.type !== "project_tip" || t.duplicate) continue;
+  const investments = txs.filter((t) => t.type === "project_tip" && !t.duplicate);
+  const unlinked = investments.filter((t) => !t.relatedId).length;
+  const unsaved = predatesRecords(archive) && unlinked > 0;
+  if (unsaved) c.notSaved.push(`which project each investment went to (${unlinked} of ${investments.length}), so project totals can't be added up again`);
+  for (const t of unsaved ? [] : investments) {
     if (!t.relatedId) { fail(c, `investment ${t.txHash || t.timestamp} has no relatedId`); continue; }
     sums.set(t.relatedId, (sums.get(t.relatedId) || 0) + t.amount);
   }
   const ids = new Set(projects.map((p) => p.projectId));
   for (const id of sums.keys()) if (!ids.has(id)) fail(c, `investments point at project ${id}, which is not in the archive`);
-  for (const p of projects) {
+  for (const p of unsaved ? [] : projects) {
     const s = sums.get(p.projectId) || 0;
     if (p.totalReceived !== s) fail(c, `P${p.projectNumber} "${p.title}": stored ${p.totalReceived}, archived investments ${s}`);
   }
@@ -88,7 +102,7 @@ async function checkTotals(archive, { live }) {
       else if ((l.totalReceived || 0) !== p.totalReceived) fail(c, `P${p.projectNumber} "${p.title}": archived ${p.totalReceived}, live ${l.totalReceived}`);
     }
   }
-  c.notes.push(`${projects.length} project totals = sum of their archived investments${live ? " = live" : ""}`);
+  if (!unsaved) c.notes.push(`${projects.length} project totals = sum of their archived investments${live ? " = live" : ""}`);
 
   // Leaderboard: archived top 3 = top 3 of the archived projects (= live).
   const liveProjects = live ? await Project.find(CAPTURED.projects.filter).lean() : null;
@@ -102,7 +116,9 @@ async function checkTotals(archive, { live }) {
   c.notes.push(`leaderboard order matches the archived projects${live ? " and live" : ""}`);
 
   // Balances: stored = recomputed from archived rows (= live ledger).
-  if (!archive.balances) {
+  if (!archive.balances && predatesRecords(archive)) {
+    c.notSaved.push("each student's final balance");
+  } else if (!archive.balances) {
     fail(c, "Archive has no balances");
   } else {
     const net = new Map();
