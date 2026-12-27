@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { AddressLink, TxLink } from "../../components/ChainLink";
 import { cloudinaryVariant, THUMB } from "../../utils/cloudinary";
+import { decodeText } from "../../utils/decodeText";
 import { ADMIN_WALLET } from "../Shell";
 import { Face } from "../common";
 import RecategorizeDialog from "../RecategorizeDialog";
@@ -300,7 +301,7 @@ export function Posts() {
             rows={all.map((p) => ({
               key: p._id, off: p.hidden,
               cells: [
-                <><strong>{p.authorName}</strong> <span className="small soft">{day(p.createdAt)}</span><p className="name clip">{p.content}</p></>,
+                <><strong>{p.authorName}</strong> <span className="small soft">{day(p.createdAt)}</span><p className="name clip">{decodeText(p.content)}</p></>,
                 p.hidden ? "Hidden" : "Visible",
                 <button type="button" className="btn-plain" onClick={() => hide(p)}>{p.hidden ? "Show" : "Hide"}</button>
               ]
@@ -335,7 +336,7 @@ export function FeedPosts() {
             <label><span>First day</span><input {...field("runStart")} type="date" /></label>
             <label><span>Days</span><input {...field("runDays")} type="number" min="1" /></label>
             <label><span>Posts a day</span><input {...field("dailyTarget")} type="number" min="1" /></label>
-            <label><span>Time zone for "today"</span><input {...field("timeZone")} /></label>
+            <label><span>Time zone for "today"</span><input {...field("timeZone")} placeholder="America/New_York" /></label>
             <button type="submit" className="btn">Save</button>
           </form>
           <h3 className="item sub">Posts by student</h3>

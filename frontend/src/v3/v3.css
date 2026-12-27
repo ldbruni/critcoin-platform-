@@ -404,6 +404,7 @@ input[type="checkbox"] { flex: none; width: 20px; height: 20px; margin: 0; accen
 .plate :focus-visible { outline-color: var(--on-ink); }
 .plate .wrap { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 0.75rem 2.5rem; padding-block: 1rem; }
 .plate h1 { font: 700 1.75rem/1.1 var(--text); letter-spacing: -0.01em; }
+.nowrap { white-space: nowrap; }
 .plate p { font-size: var(--s1); color: var(--on-ink-soft); }
 .plate .btn { border-color: var(--on-ink); }
 .plate .btn:hover:not(:disabled) { background: var(--on-ink); color: var(--ink); }

@@ -1,6 +1,5 @@
-// The redesigned pages, while v3 is being rolled out. index.js sends their URLs
-// here so they load none of the old site's styles. Each link is a full page
-// load, so a page never carries anything over from the one before.
+// The live site: every URL outside /archive (index.js). Each link is a full
+// page load, so a page never carries anything over from the one before.
 import React from "react";
 import Shell from "./Shell";
 import Home from "./pages/Home";
@@ -8,7 +7,7 @@ import Projects from "./pages/Projects";
 import Leaderboard from "./pages/Leaderboard";
 import Bounties from "./pages/Bounties";
 import Prediction from "./pages/Prediction";
-import { PageGate } from "./common";
+import { Page, PageGate } from "./common";
 import Profiles from "./pages/Profiles";
 import Forum from "./pages/Forum";
 import Feed from "./pages/Feed";
@@ -28,7 +27,16 @@ const PAGES = {
   "/explorer": <Explorer />
 };
 
+const NoSuchPage = () => (
+  <Page title="No such page">
+    <div className="blank">
+      <p>There's nothing at {window.location.pathname}.</p>
+      <p><a href="/">Go to Home</a></p>
+    </div>
+  </Page>
+);
+
 export default function V3Entry() {
   const path = window.location.pathname.replace(/(.)\/+$/, "$1");
-  return <Shell>{/^\/admin(\/|$)/.test(path) ? <Admin /> : PAGES[path]}</Shell>;
+  return <Shell>{/^\/admin(\/|$)/.test(path) ? <Admin /> : PAGES[path] || <NoSuchPage />}</Shell>;
 }

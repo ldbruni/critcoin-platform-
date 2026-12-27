@@ -62,7 +62,7 @@ function Plate({ dashboard, live, now, onEnd, ending, endLabel, go, onSync, sync
     <div className="plate">
       <div className="wrap">
         <div>
-          <h1>{critique.open ? `Critique open: Project\u00a0${critique.project}` : "No critique open"}</h1>
+          <h1>{critique.open ? <>Critique open: <span className="nowrap">Project {critique.project}</span></> : "No critique open"}</h1>
           <p className="plate-detail"><Rules dashboard={dashboard} now={now} /></p>
         </div>
         <div className="plate-sync">

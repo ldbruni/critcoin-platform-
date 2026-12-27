@@ -279,19 +279,25 @@ async function buildCopy(dir, api, mutate) {
   for (const item of ["src", "public", "package.json"]) fs.cpSync(path.join(FRONTEND, item), path.join(dir, item), { recursive: true });
   execSync(process.platform === "win32" ? `mklink /J "${path.join(dir, "node_modules")}" "${path.join(FRONTEND, "node_modules")}"` : `ln -s "${path.join(FRONTEND, "node_modules")}" "${path.join(dir, "node_modules")}"`, { shell: process.platform === "win32" ? "cmd.exe" : "/bin/sh", stdio: "ignore" });
   if (mutate) {
-    // The live theme: different values and a different layout.
-    fs.appendFileSync(path.join(dir, "src/styles/theme-v2.css"), `
-.theme-v2, body.theme-page-v2 { --surface-card: #ff00ff; --text-body: #00ff00; --text-muted: #0000ff; --font-heading: "Comic Sans MS"; }
-.theme-v2 .artistic-card { padding: 77px !important; border-radius: 0 !important; }
-.theme-v2 h1, .theme-v2 h2 { letter-spacing: 9px !important; }
+    const change = (file, edit) => {
+      const full = path.join(dir, "src", file);
+      const before = fs.readFileSync(full, "utf8");
+      const after = edit(before);
+      if (after === before) throw new Error(`check 5 no longer changes ${file}; update buildCopy`);
+      fs.writeFileSync(full, after);
+    };
+    // The live stylesheet: different values and a different layout. Selectors
+    // the archive uses too, so a stylesheet leaking into it would show.
+    change("v3/v3.css", (css) => `${css}
+:root { --ink: #ff00ff; --paper: #00ff00; --surface-card: #ff00ff; --text-body: #00ff00; --font-heading: "Comic Sans MS"; }
+body { margin-top: 40px !important; }
+h1, h2 { letter-spacing: 9px !important; }
+.nav-link, .artistic-card { padding: 30px !important; }
 `);
-    fs.appendFileSync(path.join(dir, "src/styles/base.css"), "\nbody { margin-top: 40px !important; }\n");
-    fs.appendFileSync(path.join(dir, "src/mobile-fix.css"), "\n.nav-link { padding: 30px !important; }\n");
-    // Live components the archive used to share.
-    const feed = path.join(dir, "src/components/FeedGrid.js");
-    fs.writeFileSync(feed, fs.readFileSync(feed, "utf8").replace(/return \(/, 'return (<div data-mutated="1" style={{ padding: 50, border: "9px solid red" }}>{null}</div>) || ('));
-    const scope = path.join(dir, "src/theme/ThemeScope.js");
-    fs.writeFileSync(scope, fs.readFileSync(scope, "utf8").replace('data-theme-scope={pageLevel ? "page" : "region"}', 'data-theme-scope={pageLevel ? "page" : "region"} style={{ outline: "5px solid red", padding: 20 }}'));
+    // Live components, and the helpers with the same names as the archive's own.
+    change("v3/Shell.js", (js) => js.replace('<header className="bar">', '<header className="bar" style={{ outline: "5px solid red", padding: 20 }}>'));
+    change("v3/FeedGrid.js", (js) => js.replace(/return \(/, 'return (<div style={{ padding: 50, border: "9px solid red" }}>{null}</div>) || ('));
+    change("utils/cloudinary.js", (js) => js.replace("c_limit,w_400", "c_limit,w_40"));
   }
   await promisify(exec)("npx react-scripts build", { cwd: dir, maxBuffer: 1 << 26, env: { ...process.env, CI: "false", REACT_APP_API_URL: api, PUBLIC_URL: "/", GENERATE_SOURCEMAP: "false", BUILD_PATH: path.join(dir, "build") } });
   return path.join(dir, "build");
