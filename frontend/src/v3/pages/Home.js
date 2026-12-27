@@ -122,20 +122,6 @@ class HomePage extends React.Component {
 
   render() {
     const { selectedAddress, balance, txBeingSent, transactionError, wrongNetwork, readFailed } = this.state;
-    if (window.ethereum === undefined) {
-      return (
-        <Page title="CritCoin">
-          <div className="blank">
-            <p>No Ethereum wallet was detected.</p>
-            <p>
-              Please install <a href="https://metamask.io" target="_blank" rel="noopener noreferrer">MetaMask</a> or{" "}
-              <a href="https://www.coinbase.com/wallet" target="_blank" rel="noopener noreferrer">Coinbase Wallet</a>.
-              On a phone, open this page in the wallet app's own browser.
-            </p>
-          </div>
-        </Page>
-      );
-    }
     if (wrongNetwork) {
       return (
         <Page title="CritCoin">

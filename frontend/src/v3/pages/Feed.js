@@ -4,7 +4,7 @@
 // author or a wallet: students could work out who is posting.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { authorizedFetch, connectAccount, quietFetch, sessionHeaders, signIn, SignInStopped, useSession } from "../../utils/session";
-import { BASE, LoadFailed, Page } from "../common";
+import { BASE, Connect, LoadFailed, Page } from "../common";
 import FeedGrid, { FeedPostViewer } from "../FeedGrid";
 
 const API = { feed: `${BASE}/feed` };
@@ -210,9 +210,7 @@ export default function Feed() {
 
   return (
     <Page title="Feed" aside={<p>Everyone's posts, shown without names.</p>}>
-      {!window.ethereum ? null : !wallet ? (
-        <div className="blank"><div><button type="button" className="btn" onClick={connectWallet}>Connect Wallet to post</button></div></div>
-      ) : (
+      {!wallet ? <Connect onConnect={connectWallet} label="Connect Wallet to post">Anyone in the class can post here.</Connect> : (
         <div className="round two">
           <Composer wallet={wallet} onPosted={onPosted} />
           <Quota quota={mine?.quota} onReveal={reveal} revealing={Boolean(step || session)} />

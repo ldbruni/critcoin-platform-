@@ -21,6 +21,7 @@ const API = `${process.env.REACT_APP_API_URL || "http://localhost:3001"}/api/aut
 const KEY = "critcoin.session";
 const TIMEOUT_MS = 15000;
 const CHECK_MS = 4000;
+const LOOK_MS = 1000;
 // A sign-in about to run out counts as over.
 const MARGIN_MS = 60 * 1000;
 
@@ -44,9 +45,11 @@ function write(session) {
 }
 
 // step: null | "starting" | "waiting" (MetaMask should be asking)
-// checked: MetaMask has said which account it already shares, if any. Until then
-// nobody is asked to connect.
-let state = { checked: !window.ethereum, wallet: null, session: null, step: null, problem: null, accountChanges: 0 };
+// checked: MetaMask has said which account it already shares, if any, or isn't
+// there. Until then nobody is asked to connect.
+// hasWallet: this browser has MetaMask. Its own phone browser can add it a moment
+// after the page loads, so it is looked for, not just read once.
+let state = { checked: false, hasWallet: Boolean(window.ethereum), wallet: null, session: null, step: null, problem: null, accountChanges: 0 };
 const listeners = new Set();
 function set(changes) {
   state = { ...state, ...changes };
@@ -216,6 +219,7 @@ function accounts(list) {
 
 // Asks MetaMask for the account. From a button (`event`), goes on to sign in.
 export async function connectAccount(event) {
+  if (!window.ethereum) throw new Error("No wallet in this browser");
   const list = await window.ethereum.request({ method: "eth_requestAccounts" });
   accounts(list);
   if (event && !current()) signIn().catch(() => {});
@@ -223,9 +227,18 @@ export async function connectAccount(event) {
 }
 
 let watching = false;
+let looking = false;
 export function watchWallet() {
-  if (watching || !window.ethereum) return;
+  if (watching) return;
+  if (!window.ethereum) {
+    if (looking) return;
+    looking = true;
+    window.addEventListener("ethereum#initialized", watchWallet, { once: true });
+    setTimeout(() => { watchWallet(); if (!window.ethereum) set({ checked: true }); }, LOOK_MS);
+    return;
+  }
   watching = true;
+  set({ hasWallet: true, checked: false });
   const checked = () => { if (!state.checked) set({ checked: true }); };
   window.ethereum.request({ method: "eth_accounts" }).then(accounts)
     .catch((err) => console.error("Error checking wallet:", err)).finally(checked);

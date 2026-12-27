@@ -4,7 +4,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { connectAccount, quietFetch, signIn, useSession } from "../../utils/session";
 import { ADMIN_WALLET } from "../Shell";
-import { BASE } from "../common";
+import { BASE, Connect } from "../common";
 import { act, ago, clock, n, post } from "./parts";
 import { useSends } from "./sends";
 import { Deploy, Gas, Predictions, SyncChain, Whitelist } from "./Before";
@@ -183,9 +183,8 @@ export default function Admin() {
       <main className="wrap page">
         <h1 className="title">Admin</h1>
         <div className="blank">
-          {!checked ? <p role="status" className="soft">Checking your wallet…</p> : !wallet ? (
-            <div><button type="button" className="btn" onClick={connect}>Connect Wallet</button></div>
-          ) : !isAdmin ? (
+          {!checked ? <p role="status" className="soft">Checking your wallet…</p> : !wallet ? <Connect onConnect={connect} />
+           : !isAdmin ? (
             <>
               <p><strong>Access Denied</strong></p>
               <p>This page is only for the instructor. You're connected as {wallet}, and the instructor's wallet is {ADMIN_WALLET}.</p>

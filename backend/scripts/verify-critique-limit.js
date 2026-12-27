@@ -958,6 +958,46 @@ async function site({ siteDir, Transaction, Project, freshCritique, spend, sends
     assert.strictEqual(mm.prompts, 0);
     await context.close();
   });
+  if (runs("home")) await check("without MetaMask, a phone is offered the same page in the MetaMask app, and a computer is told what's needed", async () => {
+    const iPhone = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
+    const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: iPhone });
+    const computer = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+    const pass = async (r) => {
+      const res = await call(r.request().url().replace(BUILT_API, API), { headers: r.request().headers() });
+      return r.fulfill({ status: res.status, headers: res.headers, body: await res.text() }).catch(() => {});
+    };
+    for (const context of [phone, computer]) await context.route(`${BUILT_API}/**`, pass);
+    const host = new URL(SITE).host;
+    for (const url of ["/", "/profiles", "/projects?a=1#b", "/forum", "/feed", "/bounties", "/prediction", "/admin"]) {
+      const [p, c] = await Promise.all([phone.newPage(), computer.newPage()]);
+      await Promise.all([p.goto(SITE + url), c.goto(SITE + url)]);
+      const open = p.getByRole("link", { name: "Open in MetaMask" });
+      const get = c.getByRole("link", { name: "Get MetaMask" });
+      await Promise.all([open.waitFor({ timeout: 15000 }), get.waitFor({ timeout: 15000 })]);
+      assert.strictEqual(await open.getAttribute("href"), `https://link.metamask.io/dapp/${host}${url}`);
+      assert.strictEqual(await get.getAttribute("href"), "https://metamask.io/download");
+      for (const page of [p, c]) {
+        assert.strictEqual(await page.getByRole("button", { name: /Connect Wallet/ }).count(), 0, url);
+        await noSidewaysScroll(page);
+      }
+      if (url === "/projects?a=1#b" || url === "/feed") {
+        await p.screenshot({ path: path.join(OUT, `no-metamask-phone-${url.slice(1, 5)}.png`) });
+        await c.screenshot({ path: path.join(OUT, `no-metamask-computer-${url.slice(1, 5)}.png`) });
+      }
+      await Promise.all([p.close(), c.close()]);
+    }
+    // MetaMask's own phone browser can add the wallet after the page has loaded.
+    const late = await phone.newPage();
+    await late.goto(SITE + "/forum");
+    await late.getByRole("link", { name: "Open in MetaMask" }).waitFor({ timeout: 15000 });
+    await late.evaluate(() => {
+      window.ethereum = { on() {}, removeListener() {}, request: async () => [] };
+      window.dispatchEvent(new Event("ethereum#initialized"));
+    });
+    await late.getByRole("button", { name: "Connect Wallet" }).waitFor({ timeout: 15000 });
+    assert.strictEqual(await late.getByText("Open in MetaMask").count(), 0);
+    await phone.close(); await computer.close();
+  });
   if (runs("home")) await check("a hash that couldn't be reported is delivered when the student comes back", async () => {
     const { page, mm, context } = await openAs(Hal, "/");
     await expectText(page, /10,000 left/);

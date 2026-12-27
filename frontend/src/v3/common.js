@@ -44,14 +44,38 @@ export function NeedsProfile({ account: { profileState, loadProfile }, children 
   return <p className="blank"><span><a href="/profiles">Create a profile</a> {children}</span></p>;
 }
 
-export function Connect({ onConnect, children }) {
-  const { checked } = useSession();
+export function Connect({ onConnect, label = "Connect Wallet", children }) {
+  const { checked, hasWallet } = useSession();
   if (!checked) return <p className="blank soft" role="status">Checking your wallet…</p>;
   return (
     <div className="blank">
-      <p>{children}</p>
-      <div><button type="button" className="btn" onClick={onConnect}>Connect Wallet</button></div>
+      {children && <p>{children}</p>}
+      {hasWallet ? <div><button type="button" className="btn" onClick={onConnect}>{label}</button></div> : <NeedsMetaMask />}
     </div>
+  );
+}
+
+// An iPad calls itself a Mac, but a Mac has no touch screen.
+const onPhone = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+  || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+
+// In place of Connect when this browser has no MetaMask. A phone opens this same
+// page in the MetaMask app, whose link offers the app to anyone without it.
+function NeedsMetaMask() {
+  if (onPhone()) {
+    const { host, pathname, search, hash } = window.location;
+    return (
+      <>
+        <p>This needs the MetaMask app. The button opens this page inside it, and you connect there.</p>
+        <div><a className="btn" href={`https://link.metamask.io/dapp/${host}${pathname}${search}${hash}`}>Open in MetaMask</a></div>
+      </>
+    );
+  }
+  return (
+    <>
+      <p>This needs MetaMask, a free browser extension that holds your wallet, and this browser doesn't have it. Install it, then reload this page.</p>
+      <div><a className="btn" href="https://metamask.io/download" target="_blank" rel="noopener noreferrer">Get MetaMask</a></div>
+    </>
   );
 }
 
