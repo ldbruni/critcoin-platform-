@@ -7,7 +7,7 @@ import { authorizedFetch, SignInStopped } from "../../utils/session";
 import { ADMIN_WALLET } from "../Shell";
 import Drift from "../Drift";
 import Work from "../Work";
-import { BASE, LoadFailed, NeedsProfile, Who } from "../common";
+import { BASE, Connect, LoadFailed, NeedsProfile, Who } from "../common";
 import { FULL } from "../squares";
 import SendForm, { Budget, closedFor } from "../SendForm";
 import Picture, { received, useInvestments } from "../Picture";
@@ -306,10 +306,7 @@ export default function Projects() {
       </div>
 
       {!wallet ? (
-        <div className="blank">
-          <p>Connect the wallet your instructor added to the class to see everyone's work and invest in it.</p>
-          <div><button type="button" className="btn" onClick={connect}>Connect Wallet</button></div>
-        </div>
+        <Connect onConnect={connect}>Connect the wallet your instructor added to the class to see everyone's work and invest in it.</Connect>
       ) : (
         <>
           <div className="picker" role="group" aria-label="Select project">

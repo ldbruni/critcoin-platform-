@@ -545,7 +545,7 @@ async function phone(t) {
   });
   await check("an expired sign-in asks again and keeps what was typed", async () => {
     const { page, mm, context } = await openAs(Eli, "/forum", size, fresh);
-    await page.getByRole("button", { name: "Connect Wallet" }).click();
+    await page.getByRole("button", { name: "Sign in", exact: true }).click(); // already connected
     await expectText(page, "Signed in as");
     const text = "Typed before my sign-in ran out";
     const box = page.getByPlaceholder(/Write your message/);

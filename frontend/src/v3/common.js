@@ -44,12 +44,16 @@ export function NeedsProfile({ account: { profileState, loadProfile }, children 
   return <p className="blank"><span><a href="/profiles">Create a profile</a> {children}</span></p>;
 }
 
-export const Connect = ({ onConnect, children }) => (
-  <div className="blank">
-    <p>{children}</p>
-    <div><button type="button" className="btn" onClick={onConnect}>Connect Wallet</button></div>
-  </div>
-);
+export function Connect({ onConnect, children }) {
+  const { checked } = useSession();
+  if (!checked) return <p className="blank soft" role="status">Checking your wallet…</p>;
+  return (
+    <div className="blank">
+      <p>{children}</p>
+      <div><button type="button" className="btn" onClick={onConnect}>Connect Wallet</button></div>
+    </div>
+  );
+}
 
 export const LoadFailed = ({ what, onRetry }) => (
   <div className="blank" role="alert">

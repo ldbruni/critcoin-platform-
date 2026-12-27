@@ -742,6 +742,7 @@ async function site({ siteDir, Transaction, Project, freshCritique, spend, sends
           if (mm.mode === "reject") return { error: { code: 4001, message: "User rejected the request." } };
           if (mm.mode === "fail") return { error: { code: -32603, message: "insufficient funds for gas" } };
         }
+        if (mm.chainDown && method === "eth_call") return { error: { code: -32603, message: "network down (test)" } };
         return { result: await chain.request({ method, params }) };
       } catch (err) { return { error: { code: err.code || -32603, message: err.message } }; }
     });
@@ -803,7 +804,6 @@ async function site({ siteDir, Transaction, Project, freshCritique, spend, sends
 
   if (runs("home")) await check("#1 homepage: 9,000 sends, 1,001 is refused without MetaMask, 1,000 sends", async () => {
     const { page, mm, context } = await openAs(Ana, "/");
-    await page.getByText("Connect Wallet").first().click();
     await expectText(page, /0 invested this critique,\s*10,000 left/);
     await homeSend(page, Ben, 9000);
     await expectText(page, /9,000 invested this critique,\s*1,000 left/);
@@ -821,7 +821,6 @@ async function site({ siteDir, Transaction, Project, freshCritique, spend, sends
   });
   if (runs("projects")) await check("#2 6,000 on the homepage leaves 4,000 on the project page", async () => {
     const home = await openAs(Dee, "/");
-    await home.page.getByText("Connect Wallet").first().click();
     await home.page.fill('input[name="amount"]', "1");
     await homeSend(home.page, Ben, 6000);
     await expectText(home.page, /6,000 invested this critique,\s*4,000 left/);
@@ -847,7 +846,6 @@ async function site({ siteDir, Transaction, Project, freshCritique, spend, sends
     await check(`#4 ${where}: a double click sends once; cancelled and failed sends use nothing`, async () => {
       const isHome = where === "homepage";
       const { page, mm, context } = await openAs(p, isHome ? "/" : "/projects");
-      if (isHome) await page.getByText("Connect Wallet").first().click();
       await expectText(page, /10,000 left/);
       const send = (to, amount) => (isHome ? homeSend(page, to, amount) : projectSend(page, to, amount));
       for (const mode of ["reject", "fail"]) {
@@ -873,7 +871,6 @@ async function site({ siteDir, Transaction, Project, freshCritique, spend, sends
     await check(`#5 ${where}: repeating a send asks first`, async () => {
       const isHome = where === "homepage";
       const { page, mm, context } = await openAs(p, isHome ? "/" : "/projects");
-      if (isHome) await page.getByText("Connect Wallet").first().click();
       await expectText(page, /1,500 invested/);
       const send = () => (isHome ? homeSend(page, Cal, 1500) : projectSend(page, Cal, 1500));
       await send();
@@ -893,7 +890,6 @@ async function site({ siteDir, Transaction, Project, freshCritique, spend, sends
     await check(`${where}: if the limit can't be checked MetaMask stays shut, and Retry works`, async () => {
       const isHome = where === "homepage";
       const { page, mm, context } = await openAs(p, isHome ? "/" : "/projects");
-      if (isHome) await page.getByText("Connect Wallet").first().click();
       await expectText(page, /3,000 invested/);
       mm.blockCritique = true;
       await (isHome ? homeSend(page, Gus, 200) : projectSend(page, Gus, 200));
@@ -908,9 +904,52 @@ async function site({ siteDir, Transaction, Project, freshCritique, spend, sends
       await context.close();
     });
   }
+  if (runs("home")) await check("nobody signed in is asked to connect, and a failed read never shows as 0 CritCoin or no profile", async () => {
+    const { page, mm, context } = await openAs(Gus, "/");
+    const asks = async () => await page.getByText("Connect Wallet").count();
+    await expectText(page, "in your wallet");
+    assert.strictEqual(await asks(), 0);
+    for (const url of ["/forum", "/prediction", "/projects", "/bounties", "/profiles"]) {
+      await page.goto(SITE + url);
+      await expectText(page, /Gus — [1-9][\d,]+ CritCoin/);
+      assert.strictEqual(await asks(), 0, url);
+      assert.strictEqual(await page.getByText("Create a profile").count(), 0, url);
+    }
+
+    const down = (route) => route.abort();
+    const reads = [`${BUILT_API}/api/explorer/balance/**`, `${BUILT_API}/api/profiles/0x*`, `${BUILT_API}/api/projects/*/0x*`];
+    for (const url of ["/forum", "/prediction", "/projects", "/bounties", "/profiles"]) {
+      for (const r of reads) await page.route(r, down);
+      await page.goto(SITE + url);
+      await expectText(page, /couldn't read your balance/);
+      await expectText(page, "Couldn't load your profile");
+      const text = await page.evaluate(() => document.querySelector("main").innerText);
+      assert.ok(!/(^|[^\d,])0 CritCoin/.test(text.split("Your submission")[0]) && !/create (a|your) profile/i.test(text), `${url}: ${text.slice(0, 300)}`);
+      await noSidewaysScroll(page);
+      await page.screenshot({ path: path.join(OUT, `down-${url.slice(1)}.png`) });
+      for (const r of reads) await page.unroute(r, down);
+      while (await page.getByRole("button", { name: "Retry" }).count()) {
+        await page.getByRole("button", { name: "Retry" }).first().click();
+        await page.waitForTimeout(400);
+      }
+      await expectText(page, /Gus — [1-9][\d,]+ CritCoin/);
+    }
+
+    // Home reads the blockchain itself.
+    mm.chainDown = true;
+    await page.goto(SITE + "/");
+    await expectText(page, "Couldn't read your balance from the blockchain");
+    await page.screenshot({ path: path.join(OUT, "down-home.png") });
+    mm.chainDown = false;
+    await page.getByRole("button", { name: "Retry" }).click({ timeout: 1000 }).catch(() => {}); // it also retries by itself
+    await expectText(page, "in your wallet");
+    mm.chainDown = true;
+    await expectText(page, "this balance may be out of date");
+    assert.strictEqual(mm.prompts, 0);
+    await context.close();
+  });
   if (runs("home")) await check("a hash that couldn't be reported is delivered when the student comes back", async () => {
     const { page, mm, context } = await openAs(Hal, "/");
-    await page.getByText("Connect Wallet").first().click();
     await expectText(page, /10,000 left/);
     await page.route(`${BUILT_API}/api/critique/submitted`, (r) => r.abort());
     await homeSend(page, Ben, 2500);
@@ -918,7 +957,6 @@ async function site({ siteDir, Transaction, Project, freshCritique, spend, sends
     await page.waitForTimeout(1000);
     await page.unroute(`${BUILT_API}/api/critique/submitted`);
     await page.reload();
-    await page.getByText("Connect Wallet").first().click();
     await until(async () => { const s = await status(Hal); return s.invested === 2500 && s.unconfirmed === 0; }, "report");
     await context.close();
   });
@@ -962,7 +1000,6 @@ async function site({ siteDir, Transaction, Project, freshCritique, spend, sends
   if (runs("admin")) await check("#6 the admin wallet sends 50,000 during a critique, even with the limit check down", async () => {
     const { page, mm, context } = await openAs(admin, "/");
     mm.blockCritique = true;
-    await page.getByText("Connect Wallet").first().click();
     await page.locator('input[name="amount"]').waitFor();
     const before = await onChain(admin);
     await homeSend(page, Ben, 50000);

@@ -6,12 +6,13 @@ import { ethers } from "ethers";
 import TokenArtifact from "../../contracts/Token.json";
 import contractAddress from "../../contracts/contract-address.json";
 import { useCritiqueSend } from "../../components/CritiqueLimit";
-import { connectAccount } from "../../utils/session";
+import { connectAccount, useSession } from "../../utils/session";
 import { Connect, Page } from "../common";
 import { After, Allowance, Budget, Message, Sends } from "../SendForm";
 
 const ERROR_CODE_TX_REJECTED_BY_USER = 4001;
 const FORM_ID = "home";
+const SEPOLIA = "0xaa36a7";
 const POLL_MS = 1000;
 const READ_MS = 10 * 1000;
 
@@ -105,7 +106,7 @@ function Wallet({ address, token, balance, stale, waitingFor, error, onDismissEr
   );
 }
 
-export default class Home extends React.Component {
+class HomePage extends React.Component {
   constructor(props) {
     super(props);
     this.initialState = {
@@ -114,14 +115,14 @@ export default class Home extends React.Component {
       balance: undefined,
       txBeingSent: undefined,
       transactionError: undefined,
-      networkError: undefined,
+      wrongNetwork: false,
       readFailed: false,
     };
     this.state = this.initialState;
   }
 
   render() {
-    const { selectedAddress, tokenData, balance, txBeingSent, transactionError, networkError, readFailed } = this.state;
+    const { selectedAddress, tokenData, balance, txBeingSent, transactionError, wrongNetwork, readFailed } = this.state;
     if (window.ethereum === undefined) {
       return (
         <Page title="CritCoin">
@@ -136,15 +137,19 @@ export default class Home extends React.Component {
         </Page>
       );
     }
+    if (wrongNetwork) {
+      return (
+        <Page title="CritCoin">
+          <div className="blank flag" role="alert">
+            <p>MetaMask is on a different network. CritCoin is on the Sepolia test network, so your balance can't be read until you switch.</p>
+            <div><button type="button" className="btn" onClick={() => this._connectWallet()}>Switch to Sepolia</button></div>
+          </div>
+        </Page>
+      );
+    }
     if (!selectedAddress) {
       return (
         <Page title="CritCoin">
-          {networkError && (
-            <div className="blank flag" role="alert">
-              <p>{networkError}</p>
-              <div><button type="button" className="btn" onClick={() => this._dismissNetworkError()}>Close</button></div>
-            </div>
-          )}
           <Connect onConnect={(event) => this._connectWallet(event)}>Our class runs its critiques on its own currency. Connect your wallet to see your CritCoin and send it.</Connect>
         </Page>
       );
@@ -174,71 +179,70 @@ export default class Home extends React.Component {
     );
   }
 
-  componentWillUnmount() {
-    this._stopPollingData();
-    if (this._onAccounts) window.ethereum.removeListener?.("accountsChanged", this._onAccounts);
+  // `known`: the account MetaMask already shares with the site (utils/session.js),
+  // which also follows a switch to another account.
+  componentDidMount() {
+    if (this.props.known) this._follow(this.props.known);
   }
 
+  componentDidUpdate(previous) {
+    const { known } = this.props;
+    if (known === previous.known) return;
+    if (known) return this._follow(known);
+    this._stopPollingData();
+    this._resetState();
+  }
+
+  componentWillUnmount() {
+    this._stopPollingData();
+    if (this._onChain) window.ethereum.removeListener?.("chainChanged", this._onChain);
+    this._onChain = undefined;
+  }
+
+  // Asks MetaMask for an account, and to change to Sepolia. Only from a button.
   async _connectWallet(event) {
     try {
-      const selectedAddress = await connectAccount(event);
-      
-      // Check network using chainId (more reliable for mobile)
-      const chainId = await window.ethereum.request({ method: 'eth_chainId' });
-      const sepoliaChainId = '0xaa36a7'; // Sepolia chain ID in hex
-      
-      if (chainId !== sepoliaChainId) {
-        // Try to switch to Sepolia automatically
+      const address = await connectAccount(event);
+      if (!await this._onSepolia()) {
         try {
-          await window.ethereum.request({
-            method: 'wallet_switchEthereumChain',
-            params: [{ chainId: sepoliaChainId }],
-          });
+          await window.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: SEPOLIA }] });
         } catch (switchError) {
           console.error("Failed to switch network:", switchError);
-          alert("Please switch to the Sepolia test network in MetaMask.");
-          return;
+          return this.setState({ wrongNetwork: true });
         }
       }
-      
-      this._initialize(selectedAddress);
-      
-      // Listen for account changes
-      if (!this._onAccounts) {
-        this._onAccounts = ([newAddress]) => {
-          this._stopPollingData();
-          if (newAddress === undefined) return this._resetState();
-          this._initialize(newAddress);
-        };
-        window.ethereum.on("accountsChanged", this._onAccounts);
-      }
-      
-      // Listen for network changes
-      window.ethereum.on("chainChanged", (chainId) => {
-        console.log("Network changed to:", chainId);
-        if (chainId !== sepoliaChainId) {
-          alert("Please switch back to Sepolia network");
-          this._resetState();
-        } else {
-          // Reload data when back on Sepolia
-          if (this.state.selectedAddress) {
-            this._read();
-          }
-        }
-      });
-      
+      await this._follow(address);
     } catch (error) {
       console.error("Wallet connection error:", error);
     }
   }
 
-  _initialize(userAddress) {
-    this.setState({ selectedAddress: userAddress });
-    this._initializeEthers();
-    this._startPollingData();
+  async _onSepolia() {
+    // chainId is more reliable on phones than net_version.
+    return await window.ethereum.request({ method: "eth_chainId" }) === SEPOLIA;
   }
 
-  async _initializeEthers() {
+  // Shows this account, without opening MetaMask.
+  async _follow(address) {
+    if (!this._onChain) {
+      this._onChain = () => { if (this.props.known) this._follow(this.props.known); };
+      window.ethereum.on("chainChanged", this._onChain);
+    }
+    const right = await this._onSepolia().catch((err) => { console.error("Network check failed:", err); return true; }); // the read will say
+    if (this.props.known && this.props.known !== address.toLowerCase()) return; // switched meanwhile
+    if (!right) {
+      this._stopPollingData();
+      return this.setState({ ...this.initialState, wrongNetwork: true });
+    }
+    if (this._pollDataInterval && this.state.selectedAddress?.toLowerCase() === address.toLowerCase()) return;
+    this._stopPollingData();
+    this.setState({ ...this.initialState, selectedAddress: address }, () => {
+      this._initializeEthers();
+      this._startPollingData();
+    });
+  }
+
+  _initializeEthers() {
     this._provider = new ethers.providers.Web3Provider(window.ethereum);
     this._token = new ethers.Contract(
       contractAddress.Token,
@@ -318,10 +322,6 @@ export default class Home extends React.Component {
     this.setState({ transactionError: undefined });
   }
 
-  _dismissNetworkError() {
-    this.setState({ networkError: undefined });
-  }
-
   _getRpcErrorMessage(error) {
     return error?.data?.message || error.message;
   }
@@ -329,4 +329,9 @@ export default class Home extends React.Component {
   _resetState() {
     this.setState(this.initialState);
   }
+}
+
+export default function Home() {
+  const { wallet } = useSession();
+  return <HomePage known={wallet} />;
 }

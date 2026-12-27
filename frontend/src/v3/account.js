@@ -1,11 +1,12 @@
-// Who is here, for the pages that show it: the connected wallet, its profile, and
+// Who is here, for the pages that show it: the wallet MetaMask already shares with
+// the site (nobody who is signed in is asked to connect again), its profile, and
 // its balance from the ledger (never from the chain).
 //
 // "Couldn't be read" is kept apart from "there isn't one", so a dropped
 // connection never shows 0 CritCoin or asks someone to create a profile they have.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchBalance } from "../utils/balance";
-import { connectAccount } from "../utils/session";
+import { connectAccount, useSession } from "../utils/session";
 import { BASE } from "./common";
 
 // balance: a number, or null. profile: theirs, or null. Each has its state:
@@ -13,7 +14,7 @@ import { BASE } from "./common";
 const UNKNOWN = { balance: null, balanceState: "loading", profile: null, profileState: "loading" };
 
 export default function useAccount() {
-  const [wallet, setWallet] = useState(null);
+  const { wallet } = useSession();
   const [account, setAccount] = useState(UNKNOWN);
   const latest = useRef(null);
   latest.current = wallet;
@@ -47,7 +48,7 @@ export default function useAccount() {
 
   const connect = async (event) => {
     try {
-      setWallet(await connectAccount(event));
+      await connectAccount(event);
     } catch (err) {
       console.error("Wallet connect error:", err);
     }

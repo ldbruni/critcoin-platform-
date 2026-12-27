@@ -20,6 +20,7 @@ import { ethers } from "ethers";
 const API = `${process.env.REACT_APP_API_URL || "http://localhost:3001"}/api/auth`;
 const KEY = "critcoin.session";
 const TIMEOUT_MS = 15000;
+const CHECK_MS = 4000;
 // A sign-in about to run out counts as over.
 const MARGIN_MS = 60 * 1000;
 
@@ -43,7 +44,9 @@ function write(session) {
 }
 
 // step: null | "starting" | "waiting" (MetaMask should be asking)
-let state = { wallet: null, session: null, step: null, problem: null, accountChanges: 0 };
+// checked: MetaMask has said which account it already shares, if any. Until then
+// nobody is asked to connect.
+let state = { checked: !window.ethereum, wallet: null, session: null, step: null, problem: null, accountChanges: 0 };
 const listeners = new Set();
 function set(changes) {
   state = { ...state, ...changes };
@@ -223,7 +226,10 @@ let watching = false;
 export function watchWallet() {
   if (watching || !window.ethereum) return;
   watching = true;
-  window.ethereum.request({ method: "eth_accounts" }).then(accounts).catch((err) => console.error("Error checking wallet:", err));
+  const checked = () => { if (!state.checked) set({ checked: true }); };
+  window.ethereum.request({ method: "eth_accounts" }).then(accounts)
+    .catch((err) => console.error("Error checking wallet:", err)).finally(checked);
+  setTimeout(checked, CHECK_MS); // MetaMask isn't answering: offer the button
   window.ethereum.on?.("accountsChanged", accounts);
   window.addEventListener("storage", (e) => { if (e.key === KEY) sync(); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) sync(); });
