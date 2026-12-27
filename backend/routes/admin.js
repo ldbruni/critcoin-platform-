@@ -968,7 +968,7 @@ router.post("/feed/settings", async (req, res) => {
     return res.status(400).json({ error: "Run days and daily target must be positive whole numbers" });
   }
   if (!isValidTimeZone(timeZone)) {
-    return res.status(400).json({ error: "Unknown time zone - use an IANA name like America/New_York" });
+    return res.status(400).json({ error: "Unknown time zone - use an IANA name like America/Detroit" });
   }
 
   try {

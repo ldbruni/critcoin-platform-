@@ -336,7 +336,7 @@ export function FeedPosts() {
             <label><span>First day</span><input {...field("runStart")} type="date" /></label>
             <label><span>Days</span><input {...field("runDays")} type="number" min="1" /></label>
             <label><span>Posts a day</span><input {...field("dailyTarget")} type="number" min="1" /></label>
-            <label><span>Time zone for "today"</span><input {...field("timeZone")} placeholder="America/New_York" /></label>
+            <label><span>Time zone for "today"</span><input {...field("timeZone")} placeholder="America/Detroit" /></label>
             <button type="submit" className="btn">Save</button>
           </form>
           <h3 className="item sub">Posts by student</h3>

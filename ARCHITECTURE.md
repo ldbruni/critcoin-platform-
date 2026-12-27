@@ -195,7 +195,7 @@ still correlate timing. There is no reveal flow because nothing was ever hidden
 server-side.
 
 The quota (posts today / this run) is computed server-side in the class time
-zone (`feedTimeZone`, default `America/New_York`) and shown only to the signed-in
+zone (`feedTimeZone`, default `America/Detroit`) and shown only to the signed-in
 poster and the admin.
 
 ---

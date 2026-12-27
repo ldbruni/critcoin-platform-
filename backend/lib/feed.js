@@ -8,10 +8,12 @@ const DEFAULTS = {
   feedRunStart: null,           // "YYYY-MM-DD", day 1 of the run
   feedRunDays: 14,
   feedDailyTarget: 10,
-  feedTimeZone: "America/New_York" // what "today" means for every student
+  feedTimeZone: "America/Detroit" // what "today" means for every student
 };
 
 function isValidTimeZone(timeZone) {
+  // Without one, Intl quietly uses the server's own zone.
+  if (typeof timeZone !== "string" || !timeZone) return false;
   try {
     new Intl.DateTimeFormat("en-US", { timeZone });
     return true;
