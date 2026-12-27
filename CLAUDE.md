@@ -38,7 +38,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md), "Balance authority".
   `backend/migrations/flag-fabricated-hashes.js`.)
 - **Never read `balanceOf` for display.** Balances come from
   `GET /api/explorer/balance/:wallet`. The sole exception is
-  `frontend/src/components/Dapp.js`, the Hardhat boilerplate demo.
+  `frontend/src/v3/pages/Home.js`, the Hardhat boilerplate demo.
 - **Never trust a client-supplied balance.** Compute it server-side from the
   ledger via `backend/lib/balances.js`.
 - **Keep the deployer key out of the backend.** Signing happens in the admin's
@@ -69,7 +69,7 @@ read alike; never query the `Whitelist` collection directly.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md), "Whitelist admission".
 
-## Design Brief (v3, in progress on `v3-redesign`)
+## Design Brief (v3, the live site)
 
 **The work:** A class runs its critiques on its own currency. Students back
 each other's work with coins that exist only because the class says they do.
@@ -123,13 +123,15 @@ dashboard, a medieval costume, or an off-white page with an elegant serif.
   is marked by a heavy ink rule and plain words.
 - *Some works sit on a nearly empty grid.* That is the point.
 
-## Design system (v1 / v2 + Classic Mode)
+## Design system (v3 live, v1 / v2 in the archive)
 
-The frontend has two themes, applied by wrapper class through
-`frontend/src/theme/ThemeScope.js`. **v2** ("Dark Sleek Ledger") is the live
-design on every route, and the design Fall 2026 ran on. **v1** is the original design, preserved as a git
+**v3** is the live site: everything in `frontend/src/v3/`, one stylesheet
+(`v3/v3.css`), no wrapper classes. It loads nothing from v1 or v2.
+
+The archive (`frontend/src/archive/`) has two themes, applied by wrapper class.
+**v2** ("Dark Sleek Ledger") is the design Fall 2026 ran on. **v1** is the original design, preserved as a git
 artifact and reachable in-app via the **Classic Mode** toggle on past-semester
-archive pages (`?view=classic`; v1 archives open in it by default). How the layer works — the `:where()` scoping,
+archive pages (`?view=classic`; v1 archives open in it by default). How that layer works — the `:where()` scoping,
 the token contract, the fidelity harness — is in
 [frontend/src/styles/TOKENS.md](frontend/src/styles/TOKENS.md); the v2 spec is
 in [DESIGN-V2.md](DESIGN-V2.md); the v1 record is in

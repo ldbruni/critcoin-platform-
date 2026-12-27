@@ -143,12 +143,12 @@ incomplete. Verified against Project 5.
 | [backend/models/Project.js](backend/models/Project.js) | `projectNumber` schema `max:` — the hard gate; a write above it is rejected |
 | [backend/routes/projects.js](backend/routes/projects.js) | live leaderboard loop, `GET /:projectNumber` bounds, `POST /` bounds |
 | [backend/routes/archive.js](backend/routes/archive.js) | **archive leaderboard snapshot loop** — miss this and the archive holds the submissions but no leaderboard group |
-| [frontend/src/pages/Projects.js](frontend/src/pages/Projects.js) | project tab bar |
-| [frontend/src/pages/Leaderboard.js](frontend/src/pages/Leaderboard.js) | live leaderboard sections |
+| [frontend/src/v3/pages/Projects.js](frontend/src/v3/pages/Projects.js) | project tab bar |
+| [frontend/src/v3/pages/Leaderboard.js](frontend/src/v3/pages/Leaderboard.js) | live leaderboard sections |
 | [frontend/src/archive/designs/v2/ArchiveApp.js](frontend/src/archive/designs/v2/ArchiveApp.js) | **archived project tabs** — frozen: a new slot needs a new design bundle, or a deliberate, recorded exception — miss this and the data is captured but unreachable |
 | [backend/routes/predictions.js](backend/routes/predictions.js) | validator bound and the `predictionEnabled*` settings keys, *if* the slot gets a prediction round |
-| [frontend/src/pages/Prediction.js](frontend/src/pages/Prediction.js) | `PROJECTS`, *if* the slot gets a prediction round |
-| [frontend/src/pages/Admin.js](frontend/src/pages/Admin.js) | prediction toggle list, *if* the slot gets a prediction round |
+| [frontend/src/v3/pages/Prediction.js](frontend/src/v3/pages/Prediction.js) | `PROJECTS`, *if* the slot gets a prediction round |
+| [frontend/src/v3/admin/Before.js](frontend/src/v3/admin/Before.js) | project lists in Deploy CritCoin and Sync from Chain; prediction toggle list, *if* the slot gets a prediction round |
 
 Not every slot has a prediction round: **Project 1 does not**. Predictions cover
 projects 2–5.
