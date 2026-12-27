@@ -170,14 +170,8 @@ export default function Projects() {
       formData.append('description', form.description);
       // No balance field: the server computes it from the ledger itself.
 
-      if (selectedImage) {
-        formData.append('image', selectedImage);
-      } else if (userSubmission) {
-        // For updates without new image, we'll need to handle this differently
-        // For now, require new image
-        alert("Please select an image");
-        return;
-      }
+      // Without one, the server keeps the picture and its rotation as they are.
+      if (selectedImage) formData.append('image', selectedImage);
 
       const res = await authorizedFetch(API.projects, {
         method: "POST",
@@ -339,7 +333,7 @@ export default function Projects() {
               <form className="own-form" onSubmit={handleSubmit}>
                 <label>
                   <span>Project image</span>
-                  Phone photos welcome, 10MB at most.{userSubmission && " To save any change, choose the image again, even if it's the same one."}
+                  Phone photos welcome, 10MB at most.{userSubmission && " Leave this empty to keep the picture you have."}
                   <input type="file" accept="image/*" onChange={handleImageChange} required={!userSubmission} />
                 </label>
                 {(imagePreview || userSubmission?.image) && (

@@ -146,7 +146,7 @@ router.post("/", requireSignIn, upload.single('image'), async (req, res) => {
   const { wallet } = req;
   const projNum = parseInt(projectNumber);
 
-  if (!projNum || !title || !req.file) {
+  if (!projNum || !title) {
     return res.status(400).send("Missing required fields");
   }
 
@@ -168,30 +168,33 @@ router.post("/", requireSignIn, upload.single('image'), async (req, res) => {
       return res.status(403).send(NOT_WHITELISTED_MESSAGE);
     }
 
-    console.log("🖼️ Uploading project image to Cloudinary...");
-
-    // Process and upload image to Cloudinary - accommodate phone photos
-    // Max dimensions: 1920px, maintain aspect ratio
-    const uploadResult = await uploadImage(req.file.buffer, {
-      folder: 'critcoin/projects',
-      publicId: `project_${wallet.toLowerCase()}_${projNum}_${Date.now()}`
-    });
-
-    const imageUrl = uploadResult.secure_url;
-    console.log("✅ Project image uploaded to Cloudinary:", imageUrl);
-
     // Check if project already exists (update) or create new
     let project = await Project.findOne({
       authorWallet: wallet.toLowerCase(),
       projectNumber: projNum
     });
+    // Only an edit can leave the image out: it keeps the one it has.
+    if (!req.file && !project?.image) return res.status(400).send("Missing required fields");
+
+    let imageUrl = null;
+    if (req.file) {
+      // Process and upload image to Cloudinary - accommodate phone photos
+      // Max dimensions: 1920px, maintain aspect ratio
+      const uploadResult = await uploadImage(req.file.buffer, {
+        folder: 'critcoin/projects',
+        publicId: `project_${wallet.toLowerCase()}_${projNum}_${Date.now()}`
+      });
+      imageUrl = uploadResult.secure_url;
+    }
 
     if (project) {
       // Update existing project
       project.title = title;
       project.description = description || "";
-      project.image = imageUrl;
-      project.rotation = 0; // a rotation belongs to the photo it was set on
+      if (imageUrl) {
+        project.image = imageUrl;
+        project.rotation = 0; // a rotation belongs to the photo it was set on
+      }
       project.updatedAt = new Date();
       await project.save();
     } else {

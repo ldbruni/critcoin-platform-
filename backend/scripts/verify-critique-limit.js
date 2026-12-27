@@ -988,6 +988,23 @@ async function site({ siteDir, Transaction, Project, freshCritique, spend, sends
     assert.deepStrictEqual(mm.errors, []);
     await context.close();
   });
+  if (runs("projects")) await check("editing the words of a submission keeps its picture and rotation", async () => {
+    await Project.updateOne({ authorWallet: Hal.wallet, projectNumber: lastProject }, { rotation: 90 });
+    const before = await Project.findOne({ authorWallet: Hal.wallet, projectNumber: lastProject }).lean();
+    const { page, mm, context } = await openAs(Hal, "/projects");
+    await page.getByRole("button", { name: "Edit Submission" }).click();
+    await page.fill('textarea[name="description"]', "Ink on paper");
+    await page.getByRole("button", { name: "Update Project" }).click();
+    await page.getByRole("button", { name: "Edit Submission" }).waitFor({ timeout: 15000 });
+    const after = await Project.findOne({ _id: before._id }).lean();
+    assert.deepStrictEqual([after.image, after.rotation, after.title, after.description], [before.image, 90, before.title, "Ink on paper"]);
+    assert.deepStrictEqual(mm.dialogs, []);
+    await Project.deleteOne({ _id: before._id });
+    const none = await call(`${API}/api/projects`, { method: "POST", headers: { ...await auth(Hal), "Content-Type": "application/x-www-form-urlencoded" }, body: `projectNumber=${lastProject}&title=No+picture` });
+    assert.strictEqual(none.status, 400, "a new submission still needs one");
+    await Project.create(before);
+    await context.close();
+  });
   if (runs("projects")) await check("switching MetaMask to another account stops the send", async () => {
     const { page, mm, context } = await openAs(Hal, "/projects");
     await expectText(page, /invested this critique/);
