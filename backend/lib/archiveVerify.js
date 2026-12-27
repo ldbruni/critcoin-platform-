@@ -127,7 +127,7 @@ async function checkTotals(archive, { live }) {
   if (dup) c.notes.push(`suspected double sends: ${dup.items.length}, review: ${dup.review?.status} (reported, not checked)`);
   const drift = (rec.ledgerVsChain || []).filter((r) => r.unexplained !== 0);
   if (drift.length) c.notes.push(`ledger vs chain, unexplained (reported, not checked): ${drift.map((r) => `${r.name} ${r.unexplained > 0 ? "+" : ""}${r.unexplained}`).join(", ")}`);
-  for (const t of rec.unimportedTransfers || []) c.notes.push(`unimported chain transfer (reported): ${t.amount} CC ${t.fromName || t.from} -> ${t.toName || t.to}: ${t.reason}`);
+  for (const t of rec.unimportedTransfers || []) c.notes.push(`unimported chain transfer (reported): ${t.amount} CritCoin ${t.fromName || t.from} -> ${t.toName || t.to}: ${t.reason}`);
   return c;
 }
 

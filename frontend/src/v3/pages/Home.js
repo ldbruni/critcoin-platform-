@@ -16,7 +16,7 @@ const SEPOLIA = "0xaa36a7";
 const POLL_MS = 1000;
 const READ_MS = 10 * 1000;
 
-function Transfer({ limit, transferTokens, symbol }) {
+function Transfer({ limit, transferTokens }) {
   const [last, setLast] = useState({ to: "", amount: "" }); // what was last submitted
   const [typed, setTyped] = useState("");
 
@@ -45,7 +45,7 @@ function Transfer({ limit, transferTokens, symbol }) {
     <form className="own-form send" onSubmit={submit}>
       <Allowance limit={limit} />
       <label>
-        <span>Amount of {symbol}</span>
+        <span>Amount of CritCoin</span>
         <input className="field" type="number" inputMode="numeric" step="1" name="amount" placeholder="1" required onChange={(e) => setTyped(e.target.value)} />
       </label>
       <label>
@@ -62,13 +62,13 @@ function Transfer({ limit, transferTokens, symbol }) {
   );
 }
 
-function Wallet({ address, token, balance, stale, waitingFor, error, onDismissError, transferTokens }) {
+function Wallet({ address, balance, stale, waitingFor, error, onDismissError, transferTokens }) {
   const limit = useCritiqueSend(address);
   return (
-    <Page title={token.name} before={<Budget limit={limit} />}>
+    <Page title="CritCoin" before={<Budget limit={limit} />}>
       <section className="holding">
         <p className="amount">{Number(balance.toString()).toLocaleString()}</p>
-        <p>{token.symbol} in your wallet</p>
+        <p>CritCoin in your wallet</p>
         <p className="small soft address-line">{address}</p>
       </section>
 
@@ -91,8 +91,8 @@ function Wallet({ address, token, balance, stale, waitingFor, error, onDismissEr
         <section className="round">
           <h2 className="section">Send CritCoin</h2>
           {balance.eq(0)
-            ? <p className="blank">You don't have any {token.symbol} to send yet. Your instructor sends it to you before each critique.</p>
-            : <Transfer limit={limit} transferTokens={transferTokens} symbol={token.symbol} />}
+            ? <p className="blank">You don't have any CritCoin to send yet. Your instructor sends it to you before each critique.</p>
+            : <Transfer limit={limit} transferTokens={transferTokens} />}
         </section>
         <section className="round">
           <h2 className="section">Gas</h2>
@@ -110,7 +110,6 @@ class HomePage extends React.Component {
   constructor(props) {
     super(props);
     this.initialState = {
-      tokenData: undefined,
       selectedAddress: undefined,
       balance: undefined,
       txBeingSent: undefined,
@@ -122,7 +121,7 @@ class HomePage extends React.Component {
   }
 
   render() {
-    const { selectedAddress, tokenData, balance, txBeingSent, transactionError, wrongNetwork, readFailed } = this.state;
+    const { selectedAddress, balance, txBeingSent, transactionError, wrongNetwork, readFailed } = this.state;
     if (window.ethereum === undefined) {
       return (
         <Page title="CritCoin">
@@ -155,7 +154,7 @@ class HomePage extends React.Component {
       );
     }
     const retry = <div><button type="button" className="btn" onClick={() => { this.setState({ readFailed: false }); this._read(); }}>Retry</button></div>;
-    if (!tokenData || !balance) {
+    if (!balance) {
       if (readFailed) {
         return (
           <Page title="CritCoin">
@@ -170,7 +169,7 @@ class HomePage extends React.Component {
     }
     return (
       <Wallet
-        address={selectedAddress} token={tokenData} balance={balance} waitingFor={txBeingSent}
+        address={selectedAddress} balance={balance} waitingFor={txBeingSent}
         error={transactionError && this._getRpcErrorMessage(transactionError)}
         stale={readFailed && retry}
         onDismissError={() => this._dismissTransactionError()}
@@ -261,21 +260,14 @@ class HomePage extends React.Component {
     this._pollDataInterval = undefined;
   }
 
-  async _getTokenData() {
-    const name = await this._token.name();
-    const symbol = await this._token.symbol();
-    this.setState({ tokenData: { name, symbol } });
-  }
-
-  // The coin's name and your balance. One read at a time; one that gets no answer
+  // Your balance. One read at a time; one that gets no answer
   // is given up on. The page keeps trying by itself either way.
   async _read() {
     if (this._reading) return;
     this._reading = true;
     let timer;
     try {
-      const work = async () => { if (!this.state.tokenData) await this._getTokenData(); await this._updateBalance(); };
-      await Promise.race([work(), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("The blockchain didn't answer")), READ_MS); })]);
+      await Promise.race([this._updateBalance(), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("The blockchain didn't answer")), READ_MS); })]);
       this._misses = 0;
       this.setState({ readFailed: false });
     } catch (err) {

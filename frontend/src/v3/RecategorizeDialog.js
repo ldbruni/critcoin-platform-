@@ -64,7 +64,7 @@ const balances = (preview) => preview.balanceChanges.map((c) => ({ ...c, key: c.
 const ProjectTotal = ({ project }) => (project ? (
   <p>
     <strong>Project total</strong> (Project {project.projectNumber} “{project.title}”):{" "}
-    {project.before.toLocaleString()} → {project.after.toLocaleString()} CC
+    {project.before.toLocaleString()} → {project.after.toLocaleString()} CritCoin
   </p>
 ) : null);
 
@@ -85,14 +85,14 @@ function Preview({ preview, undo }) {
       <div>
         <h3 className="item">{undo ? "This investment will be removed" : "Resulting investment"}</h3>
         <p>
-          {inv.fromName} → {inv.toName}: <strong>{inv.amount.toLocaleString()} CC</strong>
+          {inv.fromName} → {inv.toName}: <strong>{inv.amount.toLocaleString()} CritCoin</strong>
           {inv.projectNumber && <>, Project {inv.projectNumber} “{inv.projectTitle}”</>}
         </p>
         <Hint>Dated {fmtDate(inv.timestamp)}, recorded by admin, no transaction hash</Hint>
       </div>
       <div>
         <h3 className="item">{undo ? "Manual adjustments restored" : "Manual adjustments replaced"}</h3>
-        {rows.map((r) => <p key={r._id}>{r.name} {fmtSigned(r.amount)} CC, “{r.note}”, {fmtDate(r.timestamp)}</p>)}
+        {rows.map((r) => <p key={r._id}>{r.name} {fmtSigned(r.amount)} CritCoin, “{r.note}”, {fmtDate(r.timestamp)}</p>)}
       </div>
       <Changes what="Balance" rows={balances(preview)} />
       <ProjectTotal project={preview.project} />
@@ -190,7 +190,7 @@ function RecategorizeForm({ tx, onClose, onDone }) {
   const students = profiles.map((p) => <option key={p.wallet} value={p.wallet}>{p.name}</option>);
   return (
     <>
-      <p>{nameOf(tx)} <strong>{fmtSigned(signed(tx))} CC</strong>, “{noteOf(tx)}”, {fmtDate(tx.timestamp)}</p>
+      <p>{nameOf(tx)} <strong>{fmtSigned(signed(tx))} CritCoin</strong>, “{noteOf(tx)}”, {fmtDate(tx.timestamp)}</p>
       <label>
         <span>Pair with the matching {isMinus ? "+X" : "−X"} adjustment</span>
         <select className="field" value={pairId} onChange={choosePair}>
@@ -229,7 +229,7 @@ function RecategorizeForm({ tx, onClose, onDone }) {
       </label>
       <Hint>Credited to the recipient's submission for this project.</Hint>
       <label>
-        <span>Amount (CC)</span>
+        <span>Amount (CritCoin)</span>
         <input className="field" type="number" min="1" step="1" value={amount} onChange={change(setAmount)} />
       </label>
       {preview && <Preview preview={preview} />}
@@ -298,7 +298,7 @@ function MoveForm({ tx, onClose, onDone }) {
 
   return (
     <>
-      <p>{tx.fromName} → {tx.toName}: <strong>{tx.amount.toLocaleString()} CC</strong>, {fmtDate(tx.timestamp)}</p>
+      <p>{tx.fromName} → {tx.toName}: <strong>{tx.amount.toLocaleString()} CritCoin</strong>, {fmtDate(tx.timestamp)}</p>
       <Hint>{tx.description}</Hint>
       <label>
         <span>Credit to</span>
@@ -361,7 +361,7 @@ function DuplicateForm({ tx, onClose, onDone, undo }) {
 
   return (
     <>
-      <p>{tx.fromName} → {tx.toName}: <strong>{tx.amount.toLocaleString()} CC</strong>, {fmtDate(tx.timestamp)}</p>
+      <p>{tx.fromName} → {tx.toName}: <strong>{tx.amount.toLocaleString()} CritCoin</strong>, {fmtDate(tx.timestamp)}</p>
       <p>
         {undo
           ? "Counts this investment again and restores the correction adjustments removed when it was marked."
@@ -374,7 +374,7 @@ function DuplicateForm({ tx, onClose, onDone, undo }) {
           {preview.candidates.map((c) => (
             <label key={c._id} className="check">
               <input type="checkbox" checked={selected.includes(c._id)} onChange={() => toggle(c._id)} disabled={busy} />
-              {c.name} {fmtSigned(c.amount)} CC, “{c.note}”, {fmtDate(c.timestamp)}{c.suggested ? ", suggested" : ""}
+              {c.name} {fmtSigned(c.amount)} CritCoin, “{c.note}”, {fmtDate(c.timestamp)}{c.suggested ? ", suggested" : ""}
             </label>
           ))}
         </fieldset>
@@ -384,7 +384,7 @@ function DuplicateForm({ tx, onClose, onDone, undo }) {
           {undo && adjustments.length > 0 && (
             <div>
               <h3 className="item">Adjustments restored</h3>
-              {adjustments.map((a) => <p key={a._id}>{a.name} {fmtSigned(a.amount)} CC, “{a.note}”, {fmtDate(a.timestamp)}</p>)}
+              {adjustments.map((a) => <p key={a._id}>{a.name} {fmtSigned(a.amount)} CritCoin, “{a.note}”, {fmtDate(a.timestamp)}</p>)}
             </div>
           )}
           <Changes what="Balance" rows={balances(preview)} />
