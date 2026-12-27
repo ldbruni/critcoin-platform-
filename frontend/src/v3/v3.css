@@ -530,3 +530,61 @@ input[type="checkbox"] { flex: none; width: 20px; height: 20px; margin: 0; accen
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
+
+/* --- Archive ---------------------------------------------------------------
+   Each past semester dressed as the design it ran on. The values are copied from
+   those frozen designs, so this file still loads nothing of theirs; their fonts
+   are only fetched on this page. .period alone is v3, for a design not listed. */
+@font-face { font-family: "Uncial Antiqua"; src: url("./fonts/uncial-antiqua.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Crimson Text"; src: url("./fonts/crimson-text.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Grenze Gotisch"; src: url("./fonts/grenze-gotisch.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Archivo"; src: url("./fonts/archivo.woff2") format("woff2"); font-weight: 400 600; font-display: swap; }
+
+.periods { list-style: none; margin: 1.5rem 0 0; padding: 0; display: grid; gap: 1.5rem; }
+.period {
+  position: relative; display: grid; align-content: flex-end; gap: .5rem; min-height: 19rem; padding: 2rem; overflow: hidden;
+  color: var(--ink); background: var(--paper-lit); border: 1px solid var(--ink); text-decoration: none;
+}
+.period h2 { margin: 0; font: 700 clamp(2.75rem, 1.9rem + 4vw, 5rem)/1.05 var(--text); }
+.period p { margin: 0; max-width: none; }
+.period-about { font-size: var(--s3); }
+.period-facts, .period-foot { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; }
+.period-foot { align-items: center; margin-top: 1rem !important; gap: .75rem 1.5rem; }
+.period-open { padding: .6rem 1.1rem; font-weight: 600; color: var(--on-ink); background: var(--ink); }
+.period:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; }
+.period:hover .period-open { text-decoration: underline; text-underline-offset: .2em; }
+
+/* v1, Fall 2025 and Winter 2026: gothic titles over pale graph paper, washed blue and orange. */
+.period-v1 {
+  color: #1e293b; border: 1px solid #93c5fd; border-radius: 12px; font-family: "Crimson Text", Georgia, serif; font-size: 1.125rem;
+  background:
+    linear-gradient(rgba(59, 130, 246, .13) 1px, transparent 1px) 0 0 / 50px 50px,
+    linear-gradient(90deg, rgba(249, 115, 22, .1) 1px, transparent 1px) 0 0 / 50px 50px,
+    radial-gradient(ellipse at 20% 50%, rgba(59, 130, 246, .24), transparent 55%),
+    radial-gradient(ellipse at 85% 15%, rgba(249, 115, 22, .22), transparent 55%), #fff;
+}
+.period-v1 h2 { font-family: "Uncial Antiqua", "Old English Text MT", serif; font-weight: 400; color: #1e40af; text-shadow: 0 2px 4px rgba(15, 23, 41, .35); }
+.period-v1 .period-about { color: #1e40af; }
+.period-v1 .period-open { color: #fff; background: linear-gradient(135deg, #1e40af, #2f5fd0 55%, #c2410c); border-radius: 8px; }
+
+/* v2, Fall 2026: a dark ledger, near-black, with one sharp line of blue into orange. */
+.period-v2 {
+  color: #e8eaf0; border: 1px solid #2a3040; border-radius: 3px; font-family: "Archivo", system-ui, sans-serif;
+  background:
+    linear-gradient(90deg, #5b8cff, #ff7a2f) 0 0 / 100% 3px no-repeat,
+    linear-gradient(rgba(120, 140, 190, .09) 1px, transparent 1px) 0 0 / 40px 40px,
+    linear-gradient(90deg, rgba(120, 140, 190, .09) 1px, transparent 1px) 0 0 / 40px 40px,
+    radial-gradient(60% 70% at 12% 0%, rgba(91, 140, 255, .16), transparent 60%),
+    radial-gradient(50% 60% at 100% 8%, rgba(255, 122, 47, .12), transparent 60%), #0d0f14;
+}
+.period-v2 h2 { font-family: "Grenze Gotisch", "Old English Text MT", serif; font-weight: 500; color: #fff; }
+.period-v2 .period-about { color: #86a9ff; }
+.period-v2 .period-facts, .period-v2 .period-foot { color: #98a1b4; }
+.period-v2 .period-open { color: #0d0f14; background: #ff8f4d; border-radius: 2px; }
+
+/* Drawn over everything while a semester opens (ArchiveList.js). */
+.curtain { position: fixed; inset: 0; z-index: 50; min-height: 0; border: 0; border-radius: 0; }
+
+@media (max-width: 719px) {
+  .period { min-height: 16rem; padding: 1.25rem; }
+}

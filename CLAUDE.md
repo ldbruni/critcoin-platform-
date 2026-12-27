@@ -128,7 +128,11 @@ dashboard, a medieval costume, or an off-white page with an elegant serif.
 **v3** is the live site: everything in `frontend/src/v3/`, one stylesheet
 (`v3/v3.css`), no wrapper classes. It loads nothing from v1 or v2.
 
-The archive (`frontend/src/archive/`) has two themes, applied by wrapper class.
+The Archive list (`/archive`, `v3/pages/ArchiveList.js`) is part of v3. Each entry
+hints at the design its semester ran on, with styles copied into `v3.css`
+(`.period-v1`, `.period-v2`), never imported from the archive.
+
+The archive (`frontend/src/archive/`, every `/archive/<id>` page) has two themes, applied by wrapper class.
 **v2** ("Dark Sleek Ledger") is the design Fall 2026 ran on. **v1** is the original design, preserved as a git
 artifact and reachable in-app via the **Classic Mode** toggle on past-semester
 archive pages (`?view=classic`; v1 archives open in it by default). How that layer works — the `:where()` scoping,
@@ -161,8 +165,11 @@ stylesheets, components and viewer). Never fix, restyle or refactor them, and
 never import a live file into one; verify-archive check 5 fails if you do. A
 redesign of the live site changes only live files. When it ships, freeze the
 outgoing design as a new bundle (copy, tag, archive branch) and map its
-version in `frontend/src/archive/ArchiveEntry.js` and `backend/lib/designs.js`.
+version in `frontend/src/archive/ArchiveEntry.js` and `backend/lib/designs.js`,
+and give the Archive list a `.period-<version>` look.
 The server refuses to archive a semester until its design is frozen.
+One recorded exception: v2's "Back to Archives" link loads the live list
+(`designs/v2/README.md`).
 
 The archived pages in `designs/v2/` render in **both** themes: tokenized
 literals use `var(--token, original-literal)` fallbacks, and the fallback target

@@ -1,4 +1,5 @@
-// Entry for every /archive URL. Loads the frozen design bundle the archive was
+// Entry for every past semester (/archive/<id>...). The list at /archive is the
+// live site's (v3/pages/ArchiveList.js). Loads the frozen design bundle the archive was
 // made in, and nothing from the live site.
 //
 // Each archive records its designVersion. A bundle under designs/ is a frozen
@@ -13,7 +14,7 @@ const BUNDLES = {
   v1: () => import("./designs/v2"),
   v2: () => import("./designs/v2")
 };
-// The archive list opens in the newest frozen design.
+// For an archive whose design can't be looked up.
 const LATEST = "v2";
 
 const API_URL = process.env.REACT_APP_API_URL
@@ -22,7 +23,6 @@ const API_URL = process.env.REACT_APP_API_URL
 
 async function designFor(pathname) {
   const id = pathname.split("/")[2];
-  if (!id) return LATEST;
   try {
     const res = await fetch(API_URL);
     const list = res.ok ? await res.json() : [];

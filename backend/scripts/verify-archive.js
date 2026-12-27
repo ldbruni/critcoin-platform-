@@ -15,6 +15,7 @@
 //      public responses carry no birthdays, Feed authors or balances; each
 //      archive opens in its own design. The browser keeps normal web security,
 //      so an API that refuses the site's address (CORS) fails here.
+//      The live site's list opens every archive, and each leads back to it.
 //   3. Project totals, leaderboard order and balances match.
 //   4. Every image loads, rotated ones with their rotation.
 //   5. Changing the live theme and a live component leaves archive pages
@@ -204,6 +205,32 @@ async function checkDesignDefaults(browser, { frontend, api }) {
     else c.notes.push(`"${a.name}" opens in ${a.designVersion}`);
   }
   await page.close();
+  return c;
+}
+
+// 2e. The live site's list opens every archive, and each has a way back to it.
+async function checkList(browser, { frontend, api }) {
+  const c = check("2e", "The list opens each archive, and Back to Archives returns to it");
+  const list = await (await apiFetch(`${api}/api/archive`)).json();
+  await Promise.all(Object.entries(VIEWPORTS).map(async ([vpName, vp]) => {
+    const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, isMobile: vp.isMobile, hasTouch: vp.hasTouch });
+    const page = await context.newPage();
+    watchRate(page, api);
+    for (const a of list) {
+      await pace(REQUESTS_PER_PAGE * 3);
+      try {
+        await page.goto(`${frontend}/archive`, { waitUntil: "domcontentloaded" });
+        await page.locator(`a.period[href="/archive/${a._id}"]`).click({ timeout: 20000 });
+        await page.waitForSelector(`.theme-${a.designVersion}[data-theme-scope="page"]`, { timeout: 20000 });
+        await page.getByText("Back to Archives").click({ timeout: 20000 });
+        await page.locator(`a.period[href="/archive/${a._id}"]`).waitFor({ timeout: 20000 });
+        const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        if (wide > 1) fail(c, `the list @${vpName} scrolls sideways by ${wide}px`);
+      } catch (err) { fail(c, `"${a.name}" @${vpName}: ${err.message.split("\n")[0]}`); }
+    }
+    await context.close();
+  }));
+  c.notes.push(`${list.length} archives opened and closed at ${Object.keys(VIEWPORTS).length} widths`);
   return c;
 }
 
@@ -421,6 +448,7 @@ async function checkIsolation(browser, archive, { api, skipBuild, workDir }) {
     checks.push(await checkBrowserAccess(browser, archive, { frontend, api }));
     checks.push(await checkPublic(archive, api));
     checks.push(await checkDesignDefaults(browser, { frontend, api }));
+    checks.push(await checkList(browser, { frontend, api }));
     checks.push(data.checks[1], data.checks[2]);
     checks.push(await checkIsolation(browser, archive, { api, skipBuild: flag("--skip-isolation-build"), workDir: path.join(outDir, "isolation") }));
   } finally {

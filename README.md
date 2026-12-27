@@ -166,7 +166,7 @@ npx hardhat test
 │
 ├── frontend/
 │   └── src/
-│       ├── index.js              # /archive or the live site
+│       ├── index.js              # /archive/<id> or the live site
 │       ├── v3/                   # the live site: pages/, admin/, v3.css
 │       ├── archive/              # past semesters, frozen designs
 │       ├── components/, utils/   # critique limit, chain links, sign-in, sending

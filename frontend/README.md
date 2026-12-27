@@ -25,7 +25,7 @@ REACT_APP_ADMIN_WALLET=0xYourAdminWalletAddress
 
 ```
 src/
-├── index.js                /archive loads the archive, every other URL the live site
+├── index.js                /archive/<id> loads the archive, every other URL the live site
 ├── v3/                     the live site
 │   ├── V3Entry.js          which URL shows which page
 │   ├── Shell.js            top bar, links, signing in

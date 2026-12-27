@@ -243,13 +243,14 @@ with live data gone, any page still reading it fails check 2.
 
 ## Archive design
 
-`/archive` is a separate application (`frontend/src/index.js` routes on the
-first page load). `frontend/src/archive/ArchiveEntry.js` loads the frozen
+The list at `/archive` is a live v3 page (`frontend/src/v3/pages/ArchiveList.js`).
+Every address below it, `/archive/:id/…`, is a separate application
+(`frontend/src/index.js` routes on the first page load). `frontend/src/archive/ArchiveEntry.js` loads the frozen
 bundle for the archive's `designVersion`; `designs/v2/` holds frozen copies of
 the v2 styles (including bootstrap 4.6.1 and `mobile-fix.css`), `ThemeScope`,
 `FeedGrid`, the Cloudinary helper and the nav chrome, and renders v1 through the
-frozen `theme-v1.css`. The live site links to it with a full page load, so
-their styles never mix. No archive can be created while
+frozen `theme-v1.css`. The list opens a semester, and "Back to
+Archives" returns, with a full page load, so their styles never mix. No archive can be created while
 the live design has no bundle here (`backend/lib/designs.js`). Bundles are never edited; see CLAUDE.md, "Frozen designs".
 
 ## Clear-current behavior (post-archive reset)

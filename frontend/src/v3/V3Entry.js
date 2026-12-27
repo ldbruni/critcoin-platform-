@@ -1,4 +1,4 @@
-// The live site: every URL outside /archive (index.js). Each link is a full
+// The live site: every URL but a past semester's (index.js). Each link is a full
 // page load, so a page never carries anything over from the one before.
 import React from "react";
 import Shell from "./Shell";
@@ -12,6 +12,7 @@ import Profiles from "./pages/Profiles";
 import Forum from "./pages/Forum";
 import Feed from "./pages/Feed";
 import Explorer from "./pages/Explorer";
+import ArchiveList from "./pages/ArchiveList";
 import Admin from "./admin/Admin";
 import "./v3.css";
 
@@ -24,7 +25,8 @@ const PAGES = {
   "/profiles": <Profiles />,
   "/forum": <Forum />,
   "/feed": <PageGate page="feed" title="Feed"><Feed /></PageGate>,
-  "/explorer": <Explorer />
+  "/explorer": <Explorer />,
+  "/archive": <ArchiveList />
 };
 
 const NoSuchPage = () => (
