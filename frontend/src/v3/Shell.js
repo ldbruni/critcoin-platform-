@@ -23,8 +23,8 @@ function Nav({ isAdmin }) {
   }, []);
   const here = window.location.pathname;
   const links = LINKS.filter(([, , page]) => !page || isAdmin || (visibility && isPageVisible(visibility, page)));
-  if (isAdmin) links.push(["/admin/during", "Admin"]);
-  const current = (path) => (path === "/" ? here === "/" : here.startsWith(path.replace("/during", "")));
+  if (isAdmin) links.push(["/admin", "Admin"]);
+  const current = (path) => (path === "/" ? here === "/" : here.startsWith(path));
   return (
     <header className="bar">
       <div className="wrap">

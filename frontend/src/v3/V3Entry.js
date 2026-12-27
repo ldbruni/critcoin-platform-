@@ -13,7 +13,7 @@ import Profiles from "./pages/Profiles";
 import Forum from "./pages/Forum";
 import Feed from "./pages/Feed";
 import Explorer from "./pages/Explorer";
-import During from "./pages/During";
+import Admin from "./admin/Admin";
 import "./v3.css";
 
 const PAGES = {
@@ -25,11 +25,10 @@ const PAGES = {
   "/profiles": <Profiles />,
   "/forum": <Forum />,
   "/feed": <PageGate page="feed" title="Feed"><Feed /></PageGate>,
-  "/explorer": <Explorer />,
-  "/admin/during": <During />
+  "/explorer": <Explorer />
 };
 
 export default function V3Entry() {
   const path = window.location.pathname.replace(/(.)\/+$/, "$1");
-  return <Shell>{PAGES[path]}</Shell>;
+  return <Shell>{/^\/admin(\/|$)/.test(path) ? <Admin /> : PAGES[path]}</Shell>;
 }
