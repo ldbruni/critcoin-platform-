@@ -5,7 +5,6 @@ import Profiles from "./pages/Profiles";
 import FormPage from "./pages/FormPage";
 import Explorer from "./pages/Explorer";
 import Admin from "./pages/Admin";
-import Prediction from "./pages/Prediction";
 import Feed from "./pages/Feed";
 import ThemeScope from "./theme/ThemeScope";
 import SignInBar from "./components/SignInBar";
@@ -171,7 +170,7 @@ function AppShell({ isAdmin, accountChanges }) {
         <Route path="/feed" element={gated("feed", <Feed />)} />
         {/* Reached only by an in-app navigation; reload into the archive bundle. */}
         <Route path="/archive/*" element={<ReloadDocument />} />
-        <Route path="/prediction" element={gated("prediction", <Prediction />)} />
+        <Route path="/prediction" element={<ReloadDocument />} />
       </Routes>
     </>
   );

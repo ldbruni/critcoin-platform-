@@ -14,14 +14,14 @@ export default function useAccount() {
       setAccount((a) => ({ ...a, wallet }));
       const balance = await fetchBalance(wallet);
       setAccount((a) => ({ ...a, balance }));
-      let profile = null;
       try {
         const res = await fetch(`${BASE}/profiles/${wallet}`);
-        if (res.ok) profile = await res.json();
+        const profile = res.ok ? await res.json() : null;
+        // `ready`: the server answered, so no profile means there isn't one.
+        setAccount((a) => ({ ...a, profile, ready: res.ok || res.status === 404 }));
       } catch (err) {
         console.error("Profile fetch error:", err);
       }
-      setAccount((a) => ({ ...a, profile, ready: true }));
     } catch (err) {
       console.error("Wallet connect error:", err);
     }

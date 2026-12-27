@@ -245,6 +245,28 @@ label > span { display: block; margin-bottom: 0.25rem; font-weight: 700; }
   .bounty > .value { order: -1; text-align: left; }
 }
 
+/* Prediction */
+.ask-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 0.75rem 2rem; }
+.ask-row .value b { font-size: 1.75rem; }
+.pick { margin-top: 1.25rem; max-width: 40rem; display: grid; gap: 1rem; }
+.pick:empty { display: none; }
+.pick form { display: grid; gap: 1rem; }
+.picked { gap: 1rem; margin: 0; }
+.count caption { text-align: left; padding-bottom: 0.75rem; font-weight: 700; }
+.guesses .maker { margin: 0; }
+.guesses .sign { display: block; }
+.guesses td, .guesses th { padding-right: 1rem; }
+.votes { width: 11rem; }
+.votes span { display: inline-block; width: 2ch; }
+/* A square for each student who picked them. */
+.votes i { display: inline-block; height: 12px; max-width: 8rem; vertical-align: -1px; background: repeating-linear-gradient(90deg, var(--ink) 0 10px, transparent 0 12px); }
+@media (max-width: 719px) {
+  .ask-row .value { text-align: left; }
+  .guesses .sign, .guesses .face, .votes i { display: none; }
+  .votes { width: 4.5rem; }
+  .guesses .votes, .guesses th:last-child { padding-right: 0; text-align: right; }
+}
+
 /* Admin -------------------------------------------------------- */
 .plate { background: var(--ink); color: var(--on-ink); }
 .plate :focus-visible { outline-color: var(--on-ink); }

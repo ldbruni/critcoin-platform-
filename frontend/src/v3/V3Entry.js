@@ -6,6 +6,8 @@ import Shell from "./Shell";
 import Projects from "./pages/Projects";
 import Leaderboard from "./pages/Leaderboard";
 import Bounties from "./pages/Bounties";
+import Prediction from "./pages/Prediction";
+import { PageGate } from "./common";
 import During from "./pages/During";
 import "./v3.css";
 
@@ -13,6 +15,7 @@ const PAGES = {
   "/projects": <Projects />,
   "/leaderboard": <Leaderboard />,
   "/bounties": <Bounties />,
+  "/prediction": <PageGate page="prediction" title="Prediction"><Prediction /></PageGate>,
   "/admin/during": <During />
 };
 

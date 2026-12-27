@@ -1,4 +1,4 @@
-// Sending CritCoin from a project. The rules and the wording come from
+// Sending CritCoin, from a project or from Home. The rules and the wording come from
 // components/CritiqueLimit.js; this is only how v3 shows them.
 import React from "react";
 import { sendText } from "../components/CritiqueLimit";
@@ -24,7 +24,7 @@ export function Budget({ limit: { status, sending } }) {
 }
 
 // What sending the typed amount would leave.
-function After({ status, amount }) {
+export function After({ status, amount }) {
   const typed = Number(amount);
   if (!status?.open || status.exempt || !status.signedIn || !(typed > 0)) return null;
   const left = status.remaining - typed;
@@ -37,7 +37,7 @@ function After({ status, amount }) {
   );
 }
 
-function Allowance({ limit }) {
+export function Allowance({ limit }) {
   const { status, failed, sending, notice, refresh } = limit;
   if (failed) {
     if (notice?.retry) return null; // the stopped send says so, with its own Retry
@@ -70,7 +70,7 @@ function Allowance({ limit }) {
   );
 }
 
-function Message({ limit, formId, recipient, onRetry }) {
+export function Message({ limit, formId, recipient, onRetry }) {
   const { notice, repeat } = limit;
   if (repeat?.formId === formId) {
     const amount = repeat.amount.toLocaleString();
@@ -98,8 +98,18 @@ function Message({ limit, formId, recipient, onRetry }) {
   );
 }
 
+// This form's sends, until the blockchain confirms them.
+export function Sends({ limit, projectId = null }) {
+  const sends = limit.sends.filter((s) => (s.projectId || null) === projectId);
+  if (!sends.length) return null;
+  return (
+    <ul className="sends" role="status">
+      {sends.map((s) => <li key={s.txHash} className={s.status}>{sendText(s)}</li>)}
+    </ul>
+  );
+}
+
 export default function SendForm({ limit, project, max, amount, onAmount, onSend }) {
-  const sends = limit.sends.filter((s) => s.projectId === project._id);
   return (
     <div className="send">
       <Allowance limit={limit} />
@@ -115,11 +125,7 @@ export default function SendForm({ limit, project, max, amount, onAmount, onSend
       </div>
       {!limit.sending && <After status={limit.status} amount={amount} />}
       <Message limit={limit} formId={project._id} recipient={project.authorName} onRetry={onSend} />
-      {sends.length > 0 && (
-        <ul className="sends" role="status">
-          {sends.map((s) => <li key={s.txHash} className={s.status}>{sendText(s)}</li>)}
-        </ul>
-      )}
+      <Sends limit={limit} projectId={project._id} />
     </div>
   );
 }
