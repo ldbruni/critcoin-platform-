@@ -212,6 +212,15 @@ label > span { display: block; margin-bottom: 0.25rem; font-weight: 700; }
 .face { display: inline-grid; place-items: center; flex: none; object-fit: cover; background: var(--grid); color: var(--ink); font-weight: 700; line-height: 1; }
 .hidden-note { padding-top: 1rem; }
 
+/* Tables */
+.count { width: 100%; border-collapse: collapse; margin-top: 1.5rem; }
+.count th { text-align: left; font-weight: 400; font-size: var(--s1); color: var(--ink-soft); padding: 0 0 0.375rem; border-bottom: 1px solid var(--ink); }
+.count td { padding: 0.625rem 0; border-bottom: 1px solid var(--hair); vertical-align: middle; }
+.count .num { text-align: right; width: 6.5rem; white-space: nowrap; }
+.count td.num:last-child { font-weight: 700; }
+.count .none td { color: var(--ink-soft); }
+.count .none td:first-child { color: var(--ink); font-weight: 700; }
+
 /* Leaderboard: first is widest, all standing on one line */
 .round { margin-top: 2.5rem; padding-top: 1.5rem; border-top: 1px solid var(--ink); }
 .podium { display: grid; grid-template-columns: 5fr 4fr 3fr; align-items: end; gap: 2rem; margin-top: 1.5rem; }
@@ -339,6 +348,57 @@ textarea.field { min-height: 88px; resize: vertical; }
 .viewer-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 1.125rem; }
 @media (max-width: 719px) { .feed { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem 1rem; } .feed .words { border-width: 0.75rem; font-size: 1rem; -webkit-line-clamp: 6; } .quota { margin-top: 1.5rem; } }
 
+/* Explorer */
+.tallies { display: flex; flex-wrap: wrap; gap: 1rem 3rem; margin: 2.5rem 0 0; padding-block: 1rem; border-block: 1px solid var(--ink); }
+.tallies div { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
+.tallies dt { font-size: var(--s1); color: var(--ink-soft); }
+.tallies dd { margin: 0; font-size: 1.75rem; font-weight: 700; line-height: 1.1; letter-spacing: -0.01em; }
+.filters { display: grid; grid-template-columns: 2fr 1.2fr 1fr 1fr auto; align-items: end; gap: 1rem; margin-top: 2rem; }
+.ledger { margin-top: 2rem; }
+.ledger td, .ledger th { padding-right: 1.25rem; }
+.ledger td { padding-block: 0.375rem; }
+.ledger .num { text-align: right; font-weight: 700; }
+.ledger .more-cell { padding-right: 0; text-align: right; width: 1%; }
+.ledger .kind .btn-plain { display: block; min-height: 32px; padding: 0; }
+.ledger .ignored .num { text-decoration: line-through; }
+.pages { justify-content: center; margin-top: 2rem; }
+
+/* A panel over the page */
+.veil { position: fixed; inset: 0; z-index: 1100; display: grid; place-items: center; padding: 1rem; background: rgb(23 48 107 / 0.6); }
+.dialog { width: 100%; max-width: 680px; max-height: calc(100vh - 2rem); max-height: calc(100dvh - 2rem); overflow: auto; padding: clamp(1.25rem, 4vw, 2rem); background: var(--paper); display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-content: start; }
+.dialog:focus { outline: none; }
+.dialog .count { margin-top: 0; }
+.dialog .count td, .dialog .count th { padding-right: 0.75rem; }
+.dialog .count :last-child { padding-right: 0; }
+.dialog-end { padding-top: 0.5rem; }
+.preview { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; padding-top: 1rem; border-top: 1px solid var(--ink); }
+.facts { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: 0.5rem 1rem; margin: 0; }
+.facts dt { color: var(--ink-soft); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.scroll { overflow-x: auto; }
+legend { padding: 0; }
+fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.check { display: flex; align-items: center; gap: 0.75rem; min-height: 44px; cursor: pointer; }
+input[type="checkbox"] { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--ink); }
+@media (max-width: 1000px) { .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } .filters .wide { grid-column: 1 / -1; } }
+@media (max-width: 719px) {
+  .tallies { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  .filters .btn-plain { justify-self: start; }
+  .facts { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .facts dd { margin-bottom: 0.625rem; }
+  /* Each transaction becomes two or three lines instead of a wide row. */
+  .ledger thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .ledger, .ledger tbody { display: block; }
+  .ledger tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 1rem; padding-block: 0.75rem 0.25rem; border-bottom: 1px solid var(--hair); }
+  .ledger td, .ledger td.num, .ledger td.more-cell { width: auto; padding: 0; border: 0; }
+  .ledger .to { grid-row: 2; }
+  .ledger .to::before { content: "to "; color: var(--ink-soft); }
+  .ledger .num { grid-column: 2; grid-row: 1; font-size: var(--s3); }
+  .ledger .kind { grid-column: 1; grid-row: 3; font-size: var(--s1); }
+  .ledger .when { grid-column: 1; grid-row: 4; }
+  .ledger .more-cell { grid-column: 2; grid-row: 3 / 5; width: auto; align-self: end; }
+}
+
 /* Admin -------------------------------------------------------- */
 .plate { background: var(--ink); color: var(--on-ink); }
 .plate :focus-visible { outline-color: var(--on-ink); }
@@ -370,13 +430,6 @@ textarea.field { min-height: 88px; resize: vertical; }
 .needs h2 { font: 400 var(--s4)/1 var(--face); }
 .needs li { padding: 0.125rem 0 0.125rem 0.875rem; border-left: 5px solid var(--ink); }
 
-.count { width: 100%; border-collapse: collapse; margin-top: 1.5rem; }
-.count th { text-align: left; font-weight: 400; font-size: var(--s1); color: var(--ink-soft); padding: 0 0 0.375rem; border-bottom: 1px solid var(--ink); }
-.count td { padding: 0.625rem 0; border-bottom: 1px solid var(--hair); vertical-align: middle; }
-.count .num { text-align: right; width: 6.5rem; white-space: nowrap; }
-.count td.num:last-child { font-weight: 700; }
-.count .none td { color: var(--ink-soft); }
-.count .none td:first-child { color: var(--ink); font-weight: 700; }
 /* 25 squares, each worth a 25th of the limit. */
 .gauge { display: block; height: 12px; margin-top: 0.375rem; max-width: 301px; background: repeating-linear-gradient(90deg, var(--hair) 0 1px, transparent 1px 12px), linear-gradient(var(--hair), var(--hair)) 0 0 / 100% 1px no-repeat, linear-gradient(var(--hair), var(--hair)) 0 100% / 100% 1px no-repeat; }
 .gauge i { display: block; height: 12px; background: var(--fill-1); }

@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from "react";
 import { BrowserRouter as Router, Routes, Route, Link, useLocation } from "react-router-dom";
-import Explorer from "./pages/Explorer";
 import Admin from "./pages/Admin";
 import ThemeScope from "./theme/ThemeScope";
 import SignInBar from "./components/SignInBar";
@@ -160,7 +159,7 @@ function AppShell({ isAdmin, accountChanges }) {
         <Route path="/projects" element={<ReloadDocument />} />
         <Route path="/admin/during" element={<ReloadDocument />} />
         <Route path="/leaderboard" element={<ReloadDocument />} />
-        <Route path="/explorer" element={pageV2(<Explorer />)} />
+        <Route path="/explorer" element={<ReloadDocument />} />
         <Route path="/admin" element={pageV2(<Admin />)} />
         <Route path="/forum" element={<ReloadDocument />} />
         <Route path="/feed" element={<ReloadDocument />} />

@@ -13,7 +13,7 @@ import ReactDOM from "react-dom/client";
 // (plain <a href> links), which keeps their styles from mixing.
 const isArchive = /^\/archive(\/|$)/.test(window.location.pathname);
 // Pages already redesigned as v3, until the whole live site is.
-const isV3 = /^\/$|^\/(projects|feed|forum|profiles|prediction|bounties|leaderboard|admin\/during)\/?$/.test(window.location.pathname);
+const isV3 = /^\/$|^\/(projects|explorer|feed|forum|profiles|prediction|bounties|leaderboard|admin\/during)\/?$/.test(window.location.pathname);
 const Root = lazy(() => {
   if (isArchive) return import("./archive/ArchiveEntry");
   return isV3 ? import("./v3/V3Entry") : import("./LiveEntry");
