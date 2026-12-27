@@ -315,6 +315,56 @@ async function adminSummary() {
   };
 }
 
+// Read-only. The latest critique as the instructor watches it in class: every
+// student's figures (the same usage() their own send form shows), the investments
+// recorded so far, and sends that are waiting or went wrong.
+async function live() {
+  const critique = await Critique.findOne().sort({ openedAt: -1 }).lean();
+  if (!critique) return { critique: null, limit: CRITIQUE_LIMIT, students: [], investments: [], sends: [], cancelled: 0 };
+
+  const admin = adminWallet();
+  const profiles = await Profile.find({ archived: { $ne: true } }).select("wallet name").lean();
+  const names = new Map(profiles.map((p) => [p.wallet.toLowerCase(), p.name]));
+  const name = (w) => names.get(w) || `${w.slice(0, 6)}...${w.slice(-4)}`;
+  const students = await Promise.all([...names.keys()].filter((w) => w !== admin).map(async (wallet) =>
+    ({ wallet, name: name(wallet), ...await usage(critique, wallet) })));
+
+  const started = new Date(critique.openedAt.getTime() - CLOCK_SKEW_MS);
+  const until = critique.closedAt ? { $lt: critique.closedAt } : {};
+  const [holds, rows, reported] = await Promise.all([
+    InvestmentHold.find().lean(),
+    Transaction.find({ ...NOT_DUPLICATE, type: "project_tip", fromWallet: { $ne: admin } }).sort({ timestamp: -1 }).lean(),
+    PendingSend.find({ fromWallet: { $ne: admin }, status: { $ne: "confirmed" }, createdAt: { $gte: started, ...until } }).lean()
+  ]);
+  const { here, elsewhere } = hashesByCritique(critique, holds);
+  const recorded = new Set(rows.map((r) => r.txHash).filter(Boolean));
+  const mine = holds.filter((h) => String(h.critiqueId) === String(critique._id));
+  const known = new Set(reported.map((s) => s.txHash));
+  const entry = (s, status, reason = null) => ({
+    key: s.holdId || s.txHash, status, reason, txHash: s.txHash || null, amount: s.amount,
+    fromName: name(s.fromWallet), toName: name(s.toWallet), at: s.createdAt
+  });
+
+  return {
+    critique: { project: critique.projectNumber, open: Boolean(critique.open), openedAt: critique.openedAt, closedAt: critique.closedAt },
+    limit: CRITIQUE_LIMIT,
+    students,
+    investments: rows.filter(belongsTo(critique, here, elsewhere)).map((r) => ({
+      _id: String(r._id), txHash: r.txHash, amount: r.amount, timestamp: r.timestamp,
+      fromWallet: r.fromWallet, fromName: name(r.fromWallet), toName: name(r.toWallet)
+    })),
+    sends: [
+      // The sync may have recorded one before its own check ran.
+      ...reported.filter((s) => s.status === "refused" || !recorded.has(s.txHash)).map((s) => entry(s, s.status, s.reason)),
+      // Sent, then failed, cancelled or never seen on chain. (A missing one is above.)
+      ...mine.filter((h) => h.status === "released" && h.txHash && !known.has(h.txHash) && !recorded.has(h.txHash)).map((h) => entry(h, "failed")),
+      ...mine.filter((h) => h.status === "pending" && h.createdAt.getTime() > Date.now() - PENDING_MS).map((h) => entry(h, "wallet"))
+    ].sort((a, b) => b.at - a.at),
+    // Turned down in MetaMask, or stopped before it opened. Nothing was sent.
+    cancelled: mine.filter((h) => h.status === "released" && !h.txHash).length
+  };
+}
+
 // With the semester (POST /api/archive/clear-current).
 async function clearAll() {
   await InvestmentHold.deleteMany({});
@@ -324,5 +374,5 @@ async function clearAll() {
 
 module.exports = {
   CRITIQUE_LIMIT, PENDING_MS, DROPPED_MS, REPEAT_MS, REAL_TX_HASH,
-  open, end, openStatus, statusFor, reserve, submitted, release, settleHolds, overLimit, adminSummary, clearAll
+  open, end, openStatus, statusFor, reserve, submitted, release, settleHolds, overLimit, adminSummary, live, clearAll
 };

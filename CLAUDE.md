@@ -69,6 +69,60 @@ read alike; never query the `Whitelist` collection directly.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md), "Whitelist admission".
 
+## Design Brief (v3, in progress on `v3-redesign`)
+
+**The work:** A class runs its critiques on its own currency. Students back
+each other's work with coins that exist only because the class says they do.
+
+**Concept:** Critique fills in the grid. A work starts alone on empty squares,
+and what classmates invest fills them. (An earlier banknote theme was rejected as
+too literal. Don't bring back notes, engraving, serial numbers or a mint.)
+
+**Signature move:** The more a work receives, the more solid its grid
+([squares.js](frontend/src/v3/squares.js)). Each investment spreads a cloud of
+pixels from a spot its transaction decides, until 20,000 CritCoin makes the grid
+solid. The scale is fixed, never a ranking, so no work empties because another got
+more. Each work is one color throughout, decided by its id. During a critique new
+pixels arrive in a different color, then turn the work's own. The same data always
+gives the same picture.
+
+**Admin:** the same type and squares, with no patterns. What must always be
+visible sits on one solid plate. Organized by when things are used: Before,
+During, After, and Semester kept apart.
+
+**References:** v1 (`design-archive/v1/`): its gothic titles, deep blue, and
+graph paper. Take that charm, made digital; don't copy v1.
+
+**Materials:** student images; ledger amounts as filled pixels;
+transaction hashes, which place them.
+
+**Type:** *Jacquard 12*, gothic lettering drawn in pixels, for the name and
+headings only, and never for a number: its 3 reads as a z and its 1 as an i.
+*Atkinson Hyperlegible Next* for everything else. Both OFL, self-hosted.
+
+**Color:** A split complement: navy `#17306b`, olive `#5a6b17`, purple `#52176b`,
+on a very pale navy tint. Navy is the text and structure. Any of the three can be
+a work's color. As a control, olive means only sending CritCoin, never errors or
+deletion.
+
+**Must not look like:** a banknote, the Old West, a crypto exchange, a neon dark
+dashboard, a medieval costume, or an off-white page with an elegant serif.
+
+**Rules:**
+- The pixels never cover, tint or crop the picture, by construction.
+- The Feed has no pattern or color from an author or wallet.
+- Buttons that send, deploy, clear or undo say exactly what they do.
+- During a critique, wherever a student can send, a bar stays on screen with what
+  they have invested out of the limit and what is left.
+- The background ([Drift.js](frontend/src/v3/Drift.js)) is decoration: paler, larger
+  and slower than investment pixels, never inside a grid, never on Admin.
+- Reduced motion: grids are already filled, and the background is plain.
+
+**Overrides:**
+- *Errors have no color of their own.* Olive means sending CritCoin, so a problem
+  is marked by a heavy ink rule and plain words.
+- *Some works sit on a nearly empty grid.* That is the point.
+
 ## Design system (v1 / v2 + Classic Mode)
 
 The frontend has two themes, applied by wrapper class through

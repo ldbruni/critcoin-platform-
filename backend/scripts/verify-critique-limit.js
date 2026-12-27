@@ -407,6 +407,18 @@ async function main() {
     assert.deepStrictEqual(flags[0].transactions.map((t) => t.txHash), [outside]);
     assert.strictEqual((await Project.findOne({ authorWallet: Cal.wallet, projectNumber: lastProject })).totalReceived, 3500);
   });
+  await check("the live view shows who invested and what's left, to the admin only, and changes nothing", async () => {
+    const live = async (as) => call(`${API}/api/admin/critique/live`, { headers: await auth(as) });
+    assert.strictEqual((await live(Ana)).status, 403);
+    const before = [await Transaction.countDocuments(), await Hold.countDocuments()];
+    const r = await live(admin);
+    assert.strictEqual(r.status, 200);
+    const body = await r.json();
+    const ivy = body.students.find((s) => s.name === "Ivy");
+    assert.deepStrictEqual([body.critique.open, ivy.invested, ivy.remaining], [true, 11500, 0]);
+    assert.ok(body.investments.some((t) => t.txHash === outside && t.amount === 3500));
+    assert.deepStrictEqual([await Transaction.countDocuments(), await Hold.countDocuments()], before);
+  });
   await check("the flag stays after the critique ends; sends after the end aren't counted", async () => {
     await new Promise((r) => setTimeout(r, 1100));
     await endCritique();

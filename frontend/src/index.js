@@ -12,7 +12,12 @@ import ReactDOM from "react-dom/client";
 // injects one of them. Moving between the two is always a full page load
 // (plain <a href> links), which keeps their styles from mixing.
 const isArchive = /^\/archive(\/|$)/.test(window.location.pathname);
-const Root = lazy(() => (isArchive ? import("./archive/ArchiveEntry") : import("./LiveEntry")));
+// Pages already redesigned as v3, until the whole live site is.
+const isV3 = /^\/(projects|admin\/during)\/?$/.test(window.location.pathname);
+const Root = lazy(() => {
+  if (isArchive) return import("./archive/ArchiveEntry");
+  return isV3 ? import("./v3/V3Entry") : import("./LiveEntry");
+});
 
 const root = ReactDOM.createRoot(document.getElementById("root"));
 

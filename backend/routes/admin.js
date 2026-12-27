@@ -678,6 +678,22 @@ router.post("/critique/open", async (req, res) => {
   }
 });
 
+// The critique as it happens, for the Admin page during class: each student's
+// figures, sends that are waiting or failed, and when the chain last synced.
+// Read-only.
+router.get("/critique/live", async (req, res) => {
+  try {
+    const { since } = await chainSync.getSyncSettings();
+    res.json({
+      ...await critique.live(),
+      sync: { on: Boolean(since), configured: chainSync.isConfigured(), last: chainSync.getLastAutoSync() }
+    });
+  } catch (err) {
+    console.error("Live critique error:", err);
+    res.status(500).json({ error: "Failed to load the critique" });
+  }
+});
+
 // End the open critique: sending has no limit again. The active critique project
 // stays, because the sync still needs it to credit investments.
 router.post("/critique/end", async (req, res) => {

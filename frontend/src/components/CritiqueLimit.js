@@ -106,7 +106,7 @@ export function useCritiqueSend(wallet) {
   };
 }
 
-function sendText({ status, amount, toName, reason, createdAt }) {
+export function sendText({ status, amount, toName, reason, createdAt }) {
   const what = `${amount.toLocaleString()} CritCoin to ${toName}`;
   switch (status) {
     case "confirmed": return `${what}: confirmed.`;

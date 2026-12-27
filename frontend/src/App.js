@@ -4,7 +4,6 @@ import { Dapp } from "./components/Dapp";
 import Bounties from "./pages/Bounties";
 import Profiles from "./pages/Profiles";
 import FormPage from "./pages/FormPage";
-import Projects from "./pages/Projects";
 import Explorer from "./pages/Explorer";
 import Admin from "./pages/Admin";
 import Leaderboard from "./pages/Leaderboard";
@@ -115,7 +114,7 @@ function PageGate({ page, visibility, isAdmin, children }) {
 
 // The archive is a separate document (index.js). If anything inside the live app
 // navigates to /archive client-side, load it properly.
-function ReloadIntoArchive() {
+function ReloadDocument() {
   const location = useLocation();
   useEffect(() => {
     window.location.assign(location.pathname + location.search);
@@ -164,14 +163,16 @@ function AppShell({ isAdmin, accountChanges }) {
         <Route path="/" element={pageV2(<Dapp />)} />
         <Route path="/bounties" element={pageV2(<Bounties />)} />
         <Route path="/profiles" element={pageV2(<Profiles />)} />
-        <Route path="/projects" element={pageV2(<Projects />)} />
+        {/* Redesigned: a separate document until v3 is everywhere (index.js). */}
+        <Route path="/projects" element={<ReloadDocument />} />
+        <Route path="/admin/during" element={<ReloadDocument />} />
         <Route path="/leaderboard" element={pageV2(<Leaderboard />)} />
         <Route path="/explorer" element={pageV2(<Explorer />)} />
         <Route path="/admin" element={pageV2(<Admin />)} />
         <Route path="/forum" element={pageV2(<FormPage />)} />
         <Route path="/feed" element={gated("feed", <Feed />)} />
         {/* Reached only by an in-app navigation; reload into the archive bundle. */}
-        <Route path="/archive/*" element={<ReloadIntoArchive />} />
+        <Route path="/archive/*" element={<ReloadDocument />} />
         <Route path="/prediction" element={gated("prediction", <Prediction />)} />
       </Routes>
     </>
