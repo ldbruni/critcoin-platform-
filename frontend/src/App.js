@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from "react";
 import { BrowserRouter as Router, Routes, Route, Link, useLocation } from "react-router-dom";
-import FormPage from "./pages/FormPage";
 import Explorer from "./pages/Explorer";
 import Admin from "./pages/Admin";
 import Feed from "./pages/Feed";
@@ -164,7 +163,7 @@ function AppShell({ isAdmin, accountChanges }) {
         <Route path="/leaderboard" element={<ReloadDocument />} />
         <Route path="/explorer" element={pageV2(<Explorer />)} />
         <Route path="/admin" element={pageV2(<Admin />)} />
-        <Route path="/forum" element={pageV2(<FormPage />)} />
+        <Route path="/forum" element={<ReloadDocument />} />
         <Route path="/feed" element={gated("feed", <Feed />)} />
         {/* Reached only by an in-app navigation; reload into the archive bundle. */}
         <Route path="/archive/*" element={<ReloadDocument />} />

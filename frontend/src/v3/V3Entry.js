@@ -10,6 +10,7 @@ import Bounties from "./pages/Bounties";
 import Prediction from "./pages/Prediction";
 import { PageGate } from "./common";
 import Profiles from "./pages/Profiles";
+import Forum from "./pages/Forum";
 import During from "./pages/During";
 import "./v3.css";
 
@@ -20,6 +21,7 @@ const PAGES = {
   "/bounties": <Bounties />,
   "/prediction": <PageGate page="prediction" title="Prediction"><Prediction /></PageGate>,
   "/profiles": <Profiles />,
+  "/forum": <Forum />,
   "/admin/during": <During />
 };
 
