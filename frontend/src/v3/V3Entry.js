@@ -9,6 +9,7 @@ import Leaderboard from "./pages/Leaderboard";
 import Bounties from "./pages/Bounties";
 import Prediction from "./pages/Prediction";
 import { PageGate } from "./common";
+import Profiles from "./pages/Profiles";
 import During from "./pages/During";
 import "./v3.css";
 
@@ -18,6 +19,7 @@ const PAGES = {
   "/leaderboard": <Leaderboard />,
   "/bounties": <Bounties />,
   "/prediction": <PageGate page="prediction" title="Prediction"><Prediction /></PageGate>,
+  "/profiles": <Profiles />,
   "/admin/during": <During />
 };
 
