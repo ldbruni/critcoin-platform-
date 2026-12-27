@@ -8,7 +8,7 @@ import { ADMIN_WALLET } from "../Shell";
 import Drift from "../Drift";
 import Work from "../Work";
 import { BASE, Connect, LoadFailed, NeedsProfile, Who } from "../common";
-import { FULL } from "../squares";
+import { FULL } from "../lines";
 import SendForm, { Budget, closedFor } from "../SendForm";
 import Picture, { received, useInvestments } from "../Picture";
 
@@ -357,7 +357,7 @@ export default function Projects() {
 
           <section className="all">
             <h2 className="section">All submissions</h2>
-            {projects?.length > 0 && <p className="soft">Every investment fills in more of the grid around a work. At {FULL.toLocaleString()} CritCoin it's solid.</p>}
+            {projects?.length > 0 && <p className="soft">Every investment thickens the lines around a work. At {FULL.toLocaleString()} CritCoin they're solid.</p>}
             {closed && projects?.length > 0 && (
               <div className="flag">
                 <p>
@@ -385,7 +385,7 @@ export default function Projects() {
             {!projects ? !loadFailed && <p role="status" className="blank soft">Loading submissions…</p> : projects.length === 0 ? (
               <div className="blank">
                 <Work investments={[]} />
-                <p>Nobody has submitted Project {activeProject} yet. Each submission starts on an empty grid like this one, and every investment fills in more of it.</p>
+                <p>Nobody has submitted Project {activeProject} yet. Each submission starts among fine lines like these, and every investment thickens them.</p>
               </div>
             ) : (
               <ul className="entries">

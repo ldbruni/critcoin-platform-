@@ -74,31 +74,35 @@ See [ARCHITECTURE.md](ARCHITECTURE.md), "Whitelist admission".
 **The work:** A class runs its critiques on its own currency. Students back
 each other's work with coins that exist only because the class says they do.
 
-**Concept:** Critique fills in the grid. A work starts alone on empty squares,
-and what classmates invest fills them. (An earlier banknote theme was rejected as
-too literal. Don't bring back notes, engraving, serial numbers or a mint.)
+**Concept:** Critique inks in the lines. A work starts alone among engraved
+hairlines, and what classmates invest thickens them. (Engraved line work is the
+mark. An earlier banknote theme was rejected as too literal: don't bring back
+notes, serial numbers, rosettes, portraits or a mint. Square pixels were rejected
+as too retro.)
 
-**Signature move:** The more a work receives, the more solid its grid
-([squares.js](frontend/src/v3/squares.js)). Each investment spreads a cloud of
-pixels from a spot its transaction decides, until 20,000 CritCoin makes the grid
-solid. The scale is fixed, never a ranking, so no work empties because another got
-more. Each work is one color throughout, decided by its id. During a critique new
-pixels arrive in a different color, then turn the work's own. The same data always
+**Signature move:** The more a work receives, the more solid its lines
+([lines.js](frontend/src/v3/lines.js)). Each investment swells the lines around a
+spot its transaction decides, and the share of the frame it covers is its share of
+20,000 CritCoin, which makes them solid. Until then a gap stays between them. The
+scale is fixed, never a ranking, so no work loses ink because another got more.
+Each work is one color throughout, decided by its id. During a critique new ink
+arrives in a different color, then turns the work's own. The same data always
 gives the same picture.
 
-**Admin:** the same type and squares, with no patterns. What must always be
+**Admin:** the same type and line work, with no moving background. What must always be
 visible sits on one solid plate. Organized by when things are used: Before,
 During, After, and Semester kept apart.
 
 **References:** v1 (`design-archive/v1/`): its gothic titles, deep blue, and
-graph paper. Take that charm, made digital; don't copy v1.
+ruled paper. Take that charm; don't copy v1. Engraving, where tone is made only by
+how thick a line is.
 
-**Materials:** student images; ledger amounts as filled pixels;
-transaction hashes, which place them.
+**Materials:** student images; ledger amounts as the ink in the lines;
+transaction hashes, which place it.
 
-**Type:** *Jacquard 12*, gothic lettering drawn in pixels, for the name and
-headings only, and never for a number: its 3 reads as a z and its 1 as an i.
-*Atkinson Hyperlegible Next* for everything else. Both OFL, self-hosted.
+**Type:** *Manufacturing Consent*, a smooth-edged blackletter, for the name and
+page titles only, large, and never for a number. *Atkinson Hyperlegible Next* for
+everything else, section headings included. Both OFL, self-hosted.
 
 **Color:** A split complement: navy `#17306b`, olive `#5a6b17`, purple `#52176b`,
 on a very pale navy tint. Navy is the text and structure. Any of the three can be
@@ -109,19 +113,21 @@ deletion.
 dashboard, a medieval costume, or an off-white page with an elegant serif.
 
 **Rules:**
-- The pixels never cover, tint or crop the picture, by construction.
+- The lines never cover, tint or crop the picture, by construction.
 - The Feed has no pattern or color from an author or wallet.
 - Buttons that send, deploy, clear or undo say exactly what they do.
 - During a critique, wherever a student can send, a bar stays on screen with what
   they have invested out of the limit and what is left.
-- The background ([Drift.js](frontend/src/v3/Drift.js)) is decoration: paler, larger
-  and slower than investment pixels, never inside a grid, never on Admin.
-- Reduced motion: grids are already filled, and the background is plain.
+- The background ([Drift.js](frontend/src/v3/Drift.js)) is decoration: paler and
+  slower than investment lines, never inside a work's frame, never on Admin.
+- Lines never shimmer: the background is fixed to the screen and holds still while
+  a phone scrolls, and a work's lines are drawn once at the screen's resolution.
+- Reduced motion: lines are already inked, and the background holds still.
 
 **Overrides:**
 - *Errors have no color of their own.* Olive means sending CritCoin, so a problem
   is marked by a heavy ink rule and plain words.
-- *Some works sit on a nearly empty grid.* That is the point.
+- *Some works sit among nearly bare lines.* That is the point.
 
 ## Design system (v3 live, v1 / v2 in the archive)
 

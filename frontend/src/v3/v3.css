@@ -4,7 +4,7 @@
  * Accent rule: --move is for CritCoin moving (sending it, a line arriving), and
  * nothing else. Problems are marked by a heavy ink rule and words. */
 
-@font-face { font-family: "Jacquard 12"; src: url("./fonts/jacquard-12.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Manufacturing Consent"; src: url("./fonts/manufacturing-consent.woff2") format("woff2"); font-weight: 400; font-display: swap; }
 @font-face { font-family: "Atkinson Next"; src: url("./fonts/atkinson-next.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
 
 :root {
@@ -13,20 +13,20 @@
   --ink: #17306b;
   --ink-soft: #4a5a86;    /* second-level text */
   --hair: #b6c0da;        /* hairlines */
-  --grid: #d3daea;        /* the empty squares around a picture */
-  --fill-1: #17306b;      /* what investments fill in: each work is one of these */
+  --grid: #d3daea;        /* the hairlines around a picture */
+  --fill-1: #17306b;      /* what investments thicken: each work is one of these */
   --fill-2: #52176b;
   --fill-3: #5a6b17;
-  --drift-1: #e7ebf4;     /* the clouds behind the page: barely darker than it */
-  --drift-2: #ede9f3;
-  --drift-3: #eaede7;
+  --drift-1: #e1e7f2;     /* the lines behind the page: barely darker than it */
+  --drift-2: #ebe4f2;
+  --drift-3: #e6eae3;
   --move: #5a6b17;
   --on-ink: #eff1f7;
   --on-ink-soft: #b9c6e6;
 
-  /* The gothic face is for headings only, and never for a number: its 3 reads
-     as a z and its 1 as an i. */
-  --face: "Jacquard 12", "Old English Text MT", serif;
+  /* The gothic face is for the name and page titles only, large, and never for a
+     number. */
+  --face: "Manufacturing Consent", "Old English Text MT", serif;
   --text: "Atkinson Next", system-ui, sans-serif;
   --s1: 0.875rem; --s2: 1rem; --s3: 1.25rem; --s4: 2.25rem; --s5: 2.5rem;
   --s6: clamp(4.5rem, 3rem + 6vw, 8rem);
@@ -52,7 +52,7 @@ a:hover { text-decoration-thickness: 2px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* Tall enough for a phone whose address bar has slid away, so it never resizes. */
-.drift { position: fixed; z-index: -1; top: 0; left: 0; width: 100vw; height: 100vh; height: 100lvh; image-rendering: pixelated; pointer-events: none; }
+.drift { position: fixed; z-index: -1; top: 0; left: 0; width: 100vw; height: 100vh; height: 100lvh; pointer-events: none; }
 
 /* Controls -------------------------------------------------------------- */
 button, input, select, textarea { font: inherit; color: inherit; font-variant-numeric: inherit; }
@@ -87,17 +87,8 @@ label > span { display: block; margin-bottom: 0.25rem; font-weight: 700; }
 /* Chrome ---------------------------------------------------------------- */
 .wrap { width: 100%; max-width: 1176px; margin: 0 auto; padding-inline: clamp(16px, 4vw, 40px); }
 .bar { background: var(--ink); color: var(--on-ink); }
-/* The bar breaks up into dots along its lower edge. */
-.bar::after {
-  content: ""; display: block; height: 32px; background-color: var(--paper);
-  background-image:
-    repeating-conic-gradient(var(--ink) 0 25%, transparent 0 50%),
-    linear-gradient(90deg, var(--ink) 8px, transparent 0),
-    linear-gradient(90deg, var(--ink) 8px, transparent 0);
-  background-size: 16px 16px, 16px 8px, 32px 8px;
-  background-position: 0 0, 8px 16px, 16px 24px;
-  background-repeat: repeat-x;
-}
+/* Engraved lines, interlaced along its lower edge. */
+.bar::after { content: ""; display: block; height: 32px; background: var(--paper) url("./edge.svg") 0 4px / 96px 16px repeat-x; }
 .bar :focus-visible { outline-color: var(--on-ink); }
 .bar .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.5rem; }
 .wordmark { font: 400 4rem/1 var(--face); text-decoration: none; padding: 1.25rem 0 0.75rem; }
@@ -129,8 +120,8 @@ label > span { display: block; margin-bottom: 0.25rem; font-weight: 700; }
 
 /* Projects --------------------------------------------------------------- */
 .page { padding-block: clamp(1.5rem, 4vw, 3rem) 6rem; }
-.title { font: 400 var(--s6)/0.8 var(--face); }
-.section { font: 400 var(--s4)/1 var(--face); }
+.title { margin-left: -0.05em; font: 400 var(--s6)/0.8 var(--face); }
+.section { font: 700 var(--s4)/1 var(--text); letter-spacing: -0.02em; }
 .page-top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 0.75rem 2rem; }
 .page-top p { min-width: 0; overflow-wrap: anywhere; }
 .picker { display: flex; margin-top: 1.5rem; border-block: 1px solid var(--ink); }
@@ -190,8 +181,9 @@ label > span { display: block; margin-bottom: 0.25rem; font-weight: 700; }
 .budget p > span { display: block; margin-bottom: 0.25rem; font-size: var(--s1); color: var(--on-ink-soft); }
 .budget b { font-size: var(--s5); letter-spacing: -0.02em; }
 .budget-left { order: 3; text-align: right; }
-.budget .gauge { order: 2; height: 24px; margin: 0 0 0.25rem; max-width: none; background: none; border: 1px solid var(--on-ink-soft); }
-.budget .gauge i { height: 100%; background: var(--on-ink); }
+.budget .gauge { order: 2; height: 24px; margin: 0 0 0.25rem; max-width: none; }
+.budget .gauge::before { background: var(--on-ink-soft); }
+.budget .gauge i { background: var(--on-ink); }
 .budget .budget-note { order: 4; grid-column: 1 / -1; font-size: var(--s1); }
 .blank { max-width: 34rem; display: grid; gap: 1rem; margin-top: 1.5rem; }
 .blank .work { max-width: 320px; }
@@ -423,13 +415,13 @@ input[type="checkbox"] { flex: none; width: 20px; height: 20px; margin: 0; accen
 .moments .apart { margin-left: auto; padding-right: 0; }
 
 .floor { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 3rem clamp(2rem, 5vw, 4.5rem); margin-top: 3rem; align-items: start; }
-.floor h2 { font: 400 var(--s4)/1 var(--face); }
+.floor h2 { font: 700 var(--s4)/1 var(--text); letter-spacing: -0.02em; }
 .lead { font: 700 var(--s5)/1 var(--text); letter-spacing: -0.02em; }
 .lead + p { margin-top: 0.5rem; }
 .needs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2rem clamp(2rem, 5vw, 4.5rem); margin-top: 2rem; }
 .needs > :only-child { grid-column: 1 / -1; }
 .needs ul { display: grid; gap: 1rem; margin-top: 0.75rem; }
-.needs h2 { font: 400 var(--s4)/1 var(--face); }
+.needs h2 { font: 700 var(--s4)/1 var(--text); letter-spacing: -0.02em; }
 .needs li { padding: 0.125rem 0 0.125rem 0.875rem; border-left: 5px solid var(--ink); }
 
 .admin { padding-bottom: 6rem; scroll-margin-top: 6rem; }
@@ -441,7 +433,7 @@ input[type="checkbox"] { flex: none; width: 20px; height: 20px; margin: 0; accen
 .sub { margin-top: 1.5rem; }
 .running { margin-top: 1rem; }
 .ready { margin-top: 2.5rem; }
-.ready h2 { font: 400 var(--s4)/1 var(--face); }
+.ready h2 { font: 700 var(--s4)/1 var(--text); letter-spacing: -0.02em; }
 .ready .row { margin-top: 1rem; }
 .fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 1rem; }
 .fields label { flex: 1 1 10rem; max-width: 18rem; }
@@ -480,9 +472,10 @@ input[type="checkbox"] { flex: none; width: 20px; height: 20px; margin: 0; accen
 .feed-row { display: flex; gap: 1rem; }
 .feed-row img { flex: none; width: 64px; height: 64px; object-fit: cover; }
 
-/* 25 squares, each worth a 25th of the limit. */
-.gauge { display: block; height: 12px; margin-top: 0.375rem; max-width: 301px; background: repeating-linear-gradient(90deg, var(--hair) 0 1px, transparent 1px 12px), linear-gradient(var(--hair), var(--hair)) 0 0 / 100% 1px no-repeat, linear-gradient(var(--hair), var(--hair)) 0 100% / 100% 1px no-repeat; }
-.gauge i { display: block; height: 12px; background: var(--fill-1); }
+/* The whole limit in fine lines, swollen as far as it is used. */
+.gauge { position: relative; display: block; height: 12px; margin-top: 0.375rem; max-width: 301px; }
+.gauge::before { content: ""; position: absolute; inset: 0; background: var(--hair); mask: url("./gauge-rest.svg") 0 0 / 48px 12px; }
+.gauge i { position: relative; display: block; height: 100%; background: var(--fill-1); mask: url("./gauge-ink.svg") 0 0 / 48px 12px; }
 .log { margin-top: 0.75rem; }
 .log li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 1rem; padding: 0.625rem 0; border-bottom: 1px solid var(--hair); }
 .log b { text-align: right; }
@@ -493,7 +486,6 @@ input[type="checkbox"] { flex: none; width: 20px; height: 20px; margin: 0; accen
 @media (max-width: 719px) {
   /* Short enough to stay in view. The rest of it follows, outside the plate. */
   .plate .wrap { grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem 0.75rem; padding-block: 0.625rem; }
-  .title { margin-left: -0.03em; }
   .plate h1 { font-size: var(--s3); }
   .plate-more { display: block; margin-top: 1rem; }
   .plate-detail { display: none; }

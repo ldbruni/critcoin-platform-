@@ -1,4 +1,4 @@
-// A project's picture on its grid, and the investments that fill it.
+// A project's picture among its lines, and the investments that thicken them.
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { cloudinaryVariant, isCloudinaryUrl, projectImageUrl } from "../utils/cloudinary";
 import { BASE } from "./common";
@@ -32,7 +32,7 @@ export function useInvestments(ready, critiqueOpen, onNew) {
       setByProject(grouped);
       if (since) changed.current();
     } catch (err) {
-      console.error("Investments fetch error:", err); // the grids stay as they are
+      console.error("Investments fetch error:", err); // the lines stay as they are
     }
   }, []);
 

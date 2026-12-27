@@ -31,7 +31,7 @@ src/
 │   ├── Shell.js            top bar, links, signing in
 │   ├── pages/              Home, Projects, Leaderboard, Explorer, Forum, Feed, ...
 │   ├── admin/              Before, During, After and Semester screens
-│   ├── squares.js          how investments fill a work's grid
+│   ├── lines.js            how investments thicken the lines around a work
 │   └── v3.css              the only stylesheet
 ├── archive/                past semesters, in frozen designs
 ├── components/             CritiqueLimit.js (sending rules), ChainLink.js
