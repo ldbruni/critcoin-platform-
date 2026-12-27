@@ -5,12 +5,14 @@ import React from "react";
 import Shell from "./Shell";
 import Projects from "./pages/Projects";
 import Leaderboard from "./pages/Leaderboard";
+import Bounties from "./pages/Bounties";
 import During from "./pages/During";
 import "./v3.css";
 
 const PAGES = {
   "/projects": <Projects />,
   "/leaderboard": <Leaderboard />,
+  "/bounties": <Bounties />,
   "/admin/during": <During />
 };
 
