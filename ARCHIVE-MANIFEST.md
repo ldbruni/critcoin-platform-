@@ -171,7 +171,7 @@ projects 2–5.
 
 | Field | What | Public? |
 |---|---|---|
-| `designVersion` | `v1` or `v2`: the design the semester ran on, so the archive opens in it. Fall 2025 and Winter 2026 are `v1` (`backend/migrations/tag-archive-designs.js`); a missing value reads as `v1`. | yes |
+| `designVersion` | `v1` or `v2`, later any version in `FROZEN_DESIGNS` (`backend/lib/designs.js`): the design the semester ran on, so the archive opens in it. Fall 2025 and Winter 2026 are `v1` (`backend/migrations/tag-archive-designs.js`); a missing value reads as `v1`. | yes |
 | `projects[].projectId` | The live project's `_id`. | yes |
 | `transactions[].relatedId`, `projectNumber`, `projectTitle`, `blockNumber` | Which project an investment credited, so totals can be recomputed from the archive alone. | yes |
 | `bounties[].completedAt` | | yes |
@@ -249,7 +249,8 @@ bundle for the archive's `designVersion`; `designs/v2/` holds frozen copies of
 the v2 styles (including bootstrap 4.6.1 and `mobile-fix.css`), `ThemeScope`,
 `FeedGrid`, the Cloudinary helper and the nav chrome, and renders v1 through the
 frozen `theme-v1.css`. The live site links to it with a full page load, so
-their styles never mix. Bundles are never edited; see CLAUDE.md, "Frozen designs".
+their styles never mix. No archive can be created while
+the live design has no bundle here (`backend/lib/designs.js`). Bundles are never edited; see CLAUDE.md, "Frozen designs".
 
 ## Clear-current behavior (post-archive reset)
 

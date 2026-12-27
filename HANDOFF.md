@@ -156,6 +156,13 @@ The unique `txHash` makes each transfer count once, whether the page's report or
 
 Admin → **Semester**. Order matters:
 
+0. **Freeze the design.** An archive opens in the design its semester ran on, so
+   one can't be made (409; Admin → Semester → Archive says why) until the live
+   design has a frozen version. Copy it to `frontend/src/archive/designs/<version>/`
+   as a viewer that imports nothing live, tag it and keep an archive branch, map it
+   in `frontend/src/archive/ArchiveEntry.js`, and add it to `FROZEN_DESIGNS` in
+   `backend/lib/designs.js`. verify-archive check 5 fails if those two disagree.
+   When a new design goes live, change `LIVE_DESIGN` there.
 1. **Preview** (`GET /api/archive/preview`) — live counts of what will be captured.
 2. **Create archive** (`POST /api/archive/create`) — requires a unique name. Snapshots active profiles, active projects, visible posts with their comment trees, all transactions, all bounties, active predictions, visible feed posts (with authorship), and a computed leaderboard. Wallet addresses are resolved to display names at snapshot time so archives stay readable after profiles are deleted.
 3. **Clear current** (`POST /api/archive/clear-current`) — requires `confirmed: true`. Hard-deletes profiles (**except the admin wallet**), projects, posts, comments, transactions, predictions, and feed posts, and clears the chain sync's saved start time so auto-sync pauses until the next semester's first manual sync (otherwise it would re-import the cleared semester's transfers).

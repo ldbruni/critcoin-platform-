@@ -480,6 +480,16 @@ async function main() {
 
   if (runs("api")) {
   console.log("\nAPI: archive and clear");
+  await check("no archive can be made until the live design is frozen", async () => {
+    const r = await asAdmin("/api/archive/create", { name: "Too early" });
+    assert.strictEqual(r.code, 409);
+    assert.match(r.error, /no frozen archive version/);
+    await assert.rejects(require("../lib/archiveSnapshot").createArchive({ name: "Too early", archivedBy: admin.wallet }), /no frozen archive version/);
+    assert.strictEqual(await require("../models/SemesterArchive").countDocuments(), 0);
+    // From here on, as if it were.
+    const { FROZEN_DESIGNS, LIVE_DESIGN } = require("../lib/designs");
+    FROZEN_DESIGNS.push(LIVE_DESIGN);
+  });
   await check("the archive's coverage check accepts the new collections", async () => {
     const { createArchive } = require("../lib/archiveSnapshot");
     const { verifyData } = require("../lib/archiveVerify");

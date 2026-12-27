@@ -233,6 +233,9 @@ async function main() {
   });
 
   console.log("Semester archive");
+  // As at the end of a semester, once the live design is frozen (lib/designs.js).
+  const { FROZEN_DESIGNS, LIVE_DESIGN } = require("../lib/designs");
+  if (!FROZEN_DESIGNS.includes(LIVE_DESIGN)) FROZEN_DESIGNS.push(LIVE_DESIGN);
   let archiveId;
   await check("archive captures feed posts with authorship", async () => {
     const res = await postJson("/api/archive/create", { name: "Test Semester" }, admin);

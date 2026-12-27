@@ -1,5 +1,6 @@
 // backend/models/SemesterArchive.js
 const mongoose = require("mongoose");
+const { FROZEN_DESIGNS } = require("../lib/designs");
 
 // Schema for archived profile data
 const archivedProfileSchema = new mongoose.Schema({
@@ -196,7 +197,7 @@ const semesterArchiveSchema = new mongoose.Schema({
   // "v1" (Classic) or "v2". Archives created before this field existed ran on
   // v1 (see migrations/tag-archive-designs.js) and read as v1 when absent.
   // No schema default: Mongoose would apply it to old documents on read.
-  designVersion: { type: String, enum: ["v1", "v2"] },
+  designVersion: { type: String, validate: { validator: (v) => FROZEN_DESIGNS.includes(v), message: "{VALUE} has no frozen archive version" } },
 
   // Statistics snapshot
   stats: {

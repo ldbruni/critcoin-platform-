@@ -16,6 +16,7 @@ const { toPublicPost } = require("../lib/feed");
 const { createArchive, liveCounts, sourceFingerprint } = require("../lib/archiveSnapshot");
 const { verifyData } = require("../lib/archiveVerify");
 const critique = require("../lib/critique");
+const { archiveBlocked } = require("../lib/designs");
 const { requireAdmin } = require("../lib/session");
 
 // ==================== PUBLIC ROUTES ====================
@@ -170,6 +171,8 @@ router.post("/create", requireAdmin, async (req, res) => {
   if (!name || !name.trim()) {
     return res.status(400).json({ error: 'Semester name is required' });
   }
+  const blocked = archiveBlocked();
+  if (blocked) return res.status(409).json({ error: blocked });
 
   try {
     if (await SemesterArchive.exists({ name: name.trim() })) {
@@ -219,6 +222,12 @@ async function clearGuard() {
   }
   return { ok: true, archive };
 }
+
+// GET whether this semester can be archived now, and why not (admin UI)
+router.get("/admin/:adminWallet/create-status", ...adminGet(async (req, res) => {
+  const reason = archiveBlocked();
+  res.json({ ok: !reason, reason });
+}));
 
 // GET whether clear-current would run now, and why not (admin UI)
 router.get("/admin/:adminWallet/clear-status", ...adminGet(async (req, res) => {

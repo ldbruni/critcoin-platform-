@@ -161,7 +161,8 @@ stylesheets, components and viewer). Never fix, restyle or refactor them, and
 never import a live file into one; verify-archive check 5 fails if you do. A
 redesign of the live site changes only live files. When it ships, freeze the
 outgoing design as a new bundle (copy, tag, archive branch) and map its
-version in `frontend/src/archive/ArchiveEntry.js`.
+version in `frontend/src/archive/ArchiveEntry.js` and `backend/lib/designs.js`.
+The server refuses to archive a semester until its design is frozen.
 
 The archived pages in `designs/v2/` render in **both** themes: tokenized
 literals use `var(--token, original-literal)` fallbacks, and the fallback target

@@ -41,6 +41,7 @@ const mongoose = require("mongoose");
 const SemesterArchive = require("../models/SemesterArchive");
 const { verifyData, checkPublicShape } = require("../lib/archiveVerify");
 const { sourceFingerprint } = require("../lib/archiveSnapshot");
+const { LIVE_DESIGN, FROZEN_DESIGNS } = require("../lib/designs");
 
 const arg = (name, dflt) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : dflt; };
 const flag = (name) => process.argv.includes(name);
@@ -355,6 +356,11 @@ async function checkIsolation(browser, archive, { api, skipBuild, workDir }) {
   const closure = importClosure(path.join(FRONTEND, "src", "archive", "ArchiveEntry.js"));
   if (closure.outside.length) fail(c, `archive bundle imports live files: ${closure.outside.join(", ")}`);
   else c.notes.push(`archive bundle: ${closure.files} files, none outside src/archive except the frozen theme-v1.css`);
+  // What the server thinks is frozen is what the site can open.
+  const entry = fs.readFileSync(path.join(FRONTEND, "src", "archive", "ArchiveEntry.js"), "utf8");
+  const bundles = [...entry.matchAll(/^\s*(v\d+): \(\) => import\("\.\/designs\/(v\d+)"\)/gm)].filter((m) => fs.existsSync(path.join(FRONTEND, "src", "archive", "designs", m[2], "index.js"))).map((m) => m[1]);
+  if (bundles.join() !== FROZEN_DESIGNS.join()) fail(c, `backend/lib/designs.js lists ${FROZEN_DESIGNS.join(", ")} as frozen, ArchiveEntry.js opens ${bundles.join(", ")}`);
+  if (!fs.existsSync(path.join(FRONTEND, "src", LIVE_DESIGN))) fail(c, `backend/lib/designs.js says the live design is ${LIVE_DESIGN}, but frontend/src/${LIVE_DESIGN} doesn't exist`);
   const liveEntry = fs.readFileSync(path.join(FRONTEND, "src", "index.js"), "utf8");
   if (!/archive\/ArchiveEntry/.test(liveEntry)) fail(c, "src/index.js does not route /archive to the archive bundle");
   if (skipBuild) { c.notes.push("mutated rebuild skipped (--skip-isolation-build)"); return c; }

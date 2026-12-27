@@ -86,6 +86,8 @@ function Archived({ archive, reload }) {
 
 export function Archive() {
   const archives = useLoad("/archive");
+  // Refused until the design this semester runs on has a frozen archive version.
+  const status = useLoad(`/archive/admin/${ADMIN_WALLET}/create-status`);
   const [form, setForm] = useState({ name: "", description: "" });
   const [preview, setPreview] = useState(null); // { counts } once asked to confirm
   // The admin's statement that the suspected double sends were reviewed and
@@ -116,7 +118,9 @@ export function Archive() {
     <>
       <h2 className="section">Archive</h2>
       <p className="prose">Saves a copy of this semester's profiles, projects, posts and transactions. Do this before clearing the site for a new class.</p>
-      <form onSubmit={submit}>
+      <Loading of={status} what="whether the semester can be archived" />
+      {status.data && !status.data.ok && <p className="flag"><strong>Archiving is blocked:</strong> {status.data.reason}</p>}
+      {status.data?.ok && <form onSubmit={submit}>
         <div className="fields">
           <Names form={form} setForm={setForm} />
           {!preview && <button type="submit" className="btn" disabled={busy || !form.name.trim()}>{busy ? "Counting…" : "Archive Current Semester"}</button>}
@@ -138,7 +142,7 @@ export function Archive() {
             </div>
           </div>
         )}
-      </form>
+      </form>}
       {done && <p role="status" className="part">{done}</p>}
       <h3 className="item sub">Existing archives</h3>
       <Loading of={archives} what="the archives" />
