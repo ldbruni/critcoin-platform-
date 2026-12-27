@@ -18,7 +18,7 @@ const TIMEOUT_MS = 10000;
 // Long enough to finish in MetaMask and report the result.
 const SIGN_IN_LASTS_MS = 15 * 60 * 1000;
 
-// Stopped before MetaMask opened. `reason`: over | cancelled | unavailable | signin | wallet | amount
+// Stopped before MetaMask opened. `reason`: over | elsewhere | cancelled | unavailable | signin | wallet | amount
 export class SendStopped extends Error {
   constructor(reason, message, status) {
     super(message);
@@ -100,7 +100,7 @@ export const flushReports = () => Promise.all(Object.keys(readOutbox()).map((id)
 
 // Asks the server whether MetaMask may open. Resolves to a hold id, or null when
 // no limit applies. Throws SendStopped otherwise.
-async function reserve({ from, to, amount, askRepeat }) {
+async function reserve({ from, to, amount, projectId, askRepeat }) {
   try {
     await ensureSignedIn(SIGN_IN_LASTS_MS);
     await flushReports();
@@ -113,14 +113,14 @@ async function reserve({ from, to, amount, askRepeat }) {
     const holdId = ethers.utils.hexlify(ethers.utils.randomBytes(16)).slice(2);
     let answer;
     try {
-      const body = { holdId, fromWallet: from, toWallet: to, amount, confirmRepeat };
+      const body = { holdId, fromWallet: from, toWallet: to, amount, projectId, confirmRepeat };
       let res = await request(quietFetch, "/reserve", body);
       // The server no longer accepts the sign-in: ask for a new one now, before
       // any coins move. (Not timed: the student may take a while to sign.)
       if (!res) res = await authorizedFetch(`${API}/reserve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       answer = await res.json();
-      if (!["ok", "exempt", "over", "repeat"].includes(answer.status)) throw new Error("unexpected answer");
+      if (!["ok", "exempt", "over", "repeat", "elsewhere"].includes(answer.status)) throw new Error("unexpected answer");
     } catch (err) {
       if (err instanceof SignInStopped) throw new SendStopped("signin", "You need to sign in before sending, so nothing was sent.");
       console.error("Critique limit check failed:", err);
@@ -130,6 +130,9 @@ async function reserve({ from, to, amount, askRepeat }) {
 
     if (answer.status === "exempt") return null;
     if (answer.status === "ok") return holdId;
+    if (answer.status === "elsewhere") {
+      throw new SendStopped("elsewhere", `Nothing was sent. The critique is for Project ${answer.project}, so you can only send CritCoin to Project ${answer.project} works until it ends.`);
+    }
     if (answer.status === "over") {
       const left = answer.remaining.toLocaleString();
       throw new SendStopped("over", answer.remaining > 0
@@ -162,7 +165,7 @@ export async function sendCritCoin({ wallet, to, amount, projectId, askRepeat, o
     throw new SendStopped("wallet", "MetaMask has switched to a different account. Reload this page, then send again.");
   }
 
-  const holdId = from.toLowerCase() === ADMIN_WALLET ? null : await reserve({ from, to, amount: value, askRepeat });
+  const holdId = from.toLowerCase() === ADMIN_WALLET ? null : await reserve({ from, to, amount: value, projectId, askRepeat });
   let hash = null;
   let reportId = holdId;
   const tell = (path, body) => {

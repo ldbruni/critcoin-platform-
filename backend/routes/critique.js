@@ -2,7 +2,7 @@
 //
 //   GET  /api/critique/status     is a critique open; signed in, also what's left
 //                                 of your limit and how your recent sends are doing
-//   POST /api/critique/reserve    { holdId, toWallet, amount, confirmRepeat? }  before MetaMask opens
+//   POST /api/critique/reserve    { holdId, toWallet, amount, projectId?, confirmRepeat? }  before MetaMask opens
 //   POST /api/critique/submitted  { holdId?, txHash, toWallet, amount, projectId?, replaces? }
 //   POST /api/critique/release    { holdId?, txHash? }  cancelled, or failed on chain
 //
@@ -21,6 +21,7 @@ const router = express.Router();
 const WALLET = /^0x[a-f0-9]{40}$/;
 const HOLD_ID = /^[a-f0-9]{32}$/;
 const text = (value) => (typeof value === "string" ? value.trim().toLowerCase() : "");
+const isProjectId = (value) => !value || (typeof value === "string" && mongoose.isValidObjectId(value)); // or none
 const isAmount = (value) => Number.isSafeInteger(value) && value > 0;
 
 // Mounted ahead of the site-wide limiter, with its own: a send that can't be
@@ -58,11 +59,12 @@ router.get("/status", answer("status", async (req) => {
 router.post("/reserve", requireSignIn, answer("reserve", async (req) => {
   const holdId = text(req.body.holdId);
   const toWallet = text(req.body.toWallet);
-  const { amount } = req.body;
+  const { amount, projectId } = req.body;
   if (!HOLD_ID.test(holdId)) return { error: "Invalid hold id" };
   if (!WALLET.test(toWallet)) return { error: "Invalid wallet address" };
   if (!isAmount(amount)) return { error: "Amount must be a positive whole number" };
-  return critique.reserve({ holdId, fromWallet: req.wallet, toWallet, amount, confirmRepeat: req.body.confirmRepeat === true });
+  if (!isProjectId(projectId)) return { error: "Invalid project" };
+  return critique.reserve({ holdId, fromWallet: req.wallet, toWallet, amount, projectId, confirmRepeat: req.body.confirmRepeat === true });
 }));
 
 router.post("/submitted", requireSignIn, answer("submitted", async (req) => {
@@ -75,7 +77,7 @@ router.post("/submitted", requireSignIn, answer("submitted", async (req) => {
   if (!critique.REAL_TX_HASH.test(txHash) || (replaces && !critique.REAL_TX_HASH.test(replaces))) return { error: "Invalid transaction hash" };
   if (!WALLET.test(toWallet)) return { error: "Invalid wallet address" };
   if (!isAmount(amount)) return { error: "Amount must be a positive whole number" };
-  if (projectId && !(typeof projectId === "string" && mongoose.isValidObjectId(projectId))) return { error: "Invalid project" };
+  if (!isProjectId(projectId)) return { error: "Invalid project" };
 
   if (holdId && !(await critique.submitted(holdId, txHash, req.wallet))) return { error: "Hold not found", code: 404 };
   await sends.track({ wallet: req.wallet, txHash, toWallet, amount, projectId, replaces });

@@ -109,7 +109,18 @@ export function Sends({ limit, projectId = null }) {
   );
 }
 
+// While a critique is open, only its own project takes sends.
+export const closedFor = (status, projectNumber) => Boolean(status?.open) && status.project !== projectNumber;
+
 export default function SendForm({ limit, project, max, amount, onAmount, onSend }) {
+  if (closedFor(limit.status, project.projectNumber)) {
+    return (
+      <div className="send">
+        <p className="soft">Closed to sends: this critique is for Project {limit.status.project}.</p>
+        <Sends limit={limit} projectId={project._id} />
+      </div>
+    );
+  }
   return (
     <div className="send">
       <Allowance limit={limit} />

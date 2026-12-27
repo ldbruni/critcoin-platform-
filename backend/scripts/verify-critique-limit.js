@@ -347,6 +347,20 @@ async function main() {
     await sync();
     assert.strictEqual((await status(Fay)).invested, 7000);
   });
+  await check("a send from another project's card is refused and holds nothing; the critique's own project and Home are fine", async () => {
+    const cards = Object.fromEntries((await Project.find({ authorWallet: Ben.wallet })).map((p) => [p.projectNumber, String(p._id)]));
+    const before = await Hold.countDocuments();
+    const other = await reserve(Jo, Ben, 100, { projectId: cards[(lastProject % 5) + 1] });
+    assert.deepStrictEqual([other.status, other.project], ["elsewhere", lastProject]);
+    assert.strictEqual((await reserve(Jo, Ben, 100, { projectId: newId().slice(0, 24) })).status, "elsewhere", "no such project");
+    assert.strictEqual((await reserve(Jo, Ben, 100, { projectId: { $ne: 1 } })).code, 400);
+    assert.strictEqual(await Hold.countDocuments(), before);
+    for (const projectId of [cards[lastProject], undefined]) {
+      const r = await reserve(Jo, Ben, 100, { projectId });
+      assert.strictEqual(r.status, "ok");
+      await release(Jo, r.id);
+    }
+  });
   await check("#5 the same amount to the same person asks first, for 5 minutes", async () => {
     await spend(Hal, Ben, 300);
     assert.strictEqual((await reserve(Hal, Ben, 300)).status, "repeat");
@@ -766,7 +780,7 @@ async function site({ siteDir, Transaction, Project, freshCritique, spend, sends
     await page.fill('input[name="to"]', to.checksum);
     await page.click('input[type="submit"]');
   };
-  const card = (page, p) => page.locator("div", { has: page.locator(`h4:text-is("${p.name} P1")`) }).filter({ has: page.locator('input[placeholder="Amount"]') }).last();
+  const card = (page, p) => page.locator("div", { has: page.locator(`h4:text-is("${p.name} P${lastProject}")`) }).filter({ has: page.locator('input[placeholder="Amount"]') }).last();
   const projectSend = async (page, to, amount) => {
     await card(page, to).locator('input[placeholder="Amount"]').fill(String(amount));
     await card(page, to).getByRole("button", { name: "Send CritCoin" }).click();
@@ -908,6 +922,34 @@ async function site({ siteDir, Transaction, Project, freshCritique, spend, sends
     await until(async () => { const s = await status(Hal); return s.invested === 2500 && s.unconfirmed === 0; }, "report");
     await context.close();
   });
+  if (runs("projects")) await check("Projects opens on the critique's project, and the others say why they take no sends", async () => {
+    await freshCritique();
+    const n = lastProject;
+    const other = (n % 5) + 1;
+    const { page, mm, context } = await openAs(Hal, "/projects");
+    await card(page, Cal).waitFor({ timeout: 15000 });
+    assert.strictEqual(await page.locator('.picker [aria-pressed="true"]').getAttribute("aria-label"), `Project ${n}`);
+    assert.strictEqual(await page.getByText("right now").count(), 0);
+    await page.getByRole("button", { name: `Project ${other}`, exact: true }).click();
+    await expectText(page, `You can't send CritCoin to Project ${other} right now.`);
+    await page.getByText(`Closed to sends: this critique is for Project ${n}.`).first().waitFor();
+    assert.strictEqual(await page.locator('input[placeholder="Amount"]').count(), 0);
+    await noSidewaysScroll(page);
+    await page.screenshot({ path: path.join(OUT, "projects-closed.png"), fullPage: true });
+    await page.getByRole("button", { name: `Go to Project ${n}` }).click();
+    await card(page, Cal).waitFor({ timeout: 15000 });
+
+    // A page that doesn't know yet that the critique moved on: the server stops it.
+    await page.locator('input[placeholder="Amount"]').first().waitFor();
+    await freshCritique();
+    lastProject = n;
+    await projectSend(page, Cal, 100);
+    lastProject = (n % 5) + 1;
+    await expectText(page, `this critique is for Project ${lastProject}`);
+    assert.strictEqual(mm.prompts, 0, "MetaMask opened for the wrong project");
+    assert.deepStrictEqual(mm.errors, []);
+    await context.close();
+  });
   if (runs("projects")) await check("switching MetaMask to another account stops the send", async () => {
     const { page, mm, context } = await openAs(Hal, "/projects");
     await expectText(page, /invested this critique/);
@@ -955,6 +997,7 @@ async function site({ siteDir, Transaction, Project, freshCritique, spend, sends
     await page.screenshot({ path: path.join(OUT, "admin-deploy.png") });
     await deploy.click();
     await expectText(page, "Critique open: Project 1");
+    lastProject = 1;
     await expectText(page, /Synced: \d+ transfer/);
     assert.ok(mm.dialogs.some((d) => d.includes("This opens the Project 1 critique")));
     const openedAt = (await dashboard()).critique.openedAt;
@@ -974,6 +1017,9 @@ async function site({ siteDir, Transaction, Project, freshCritique, spend, sends
     await endCritique();
     const { page, mm, context } = await openAs(Ana, "/projects");
     await expectText(page, "in the last 24 hours");
+    await page.getByRole("button", { name: "Project 2", exact: true }).click();
+    await page.locator('input[placeholder="Amount"]').first().waitFor({ timeout: 15000 });
+    await page.getByRole("button", { name: "Project 1", exact: true }).click();
     assert.strictEqual(await page.getByText("this critique").count(), 0);
     await projectSend(page, Ben, 20000);
     await until(() => Transaction.exists({ fromWallet: Ana.wallet, toWallet: Ben.wallet, amount: 20000 }), "send recorded");

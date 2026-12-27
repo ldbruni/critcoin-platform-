@@ -9,7 +9,7 @@ import Drift from "../Drift";
 import Work from "../Work";
 import { BASE } from "../common";
 import { FULL } from "../squares";
-import SendForm, { Budget } from "../SendForm";
+import SendForm, { Budget, closedFor } from "../SendForm";
 import Picture, { received, useInvestments } from "../Picture";
 
 const API = { profiles: `${BASE}/profiles`, projects: `${BASE}/projects`, explorer: `${BASE}/explorer` };
@@ -25,7 +25,7 @@ export default function Projects() {
   const [wallet, setWallet] = useState(null);
   const [profile, setProfile] = useState(null);
   const [balance, setBalance] = useState(0);
-  const [activeProject, setActiveProject] = useState(1);
+  const [activeProject, setActiveProject] = useState(null); // null until we know which critique is open
   const [projects, setProjects] = useState(null); // null while loading
   const [userSubmission, setUserSubmission] = useState(null);
   const [editing, setEditing] = useState(false);
@@ -48,10 +48,18 @@ export default function Projects() {
     fetchInvested24h();
   }, [wallet]);
 
+  // The page opens on the critique's project. After that only the student changes
+  // it: a critique that opens while they're reading doesn't move the page.
+  const { status: critique, failed: critiqueUnknown } = critiqueLimit;
+  useEffect(() => {
+    if (critique || critiqueUnknown) setActiveProject((current) => current || (critique?.open ? critique.project : 1));
+  }, [critique, critiqueUnknown]);
+  const closed = closedFor(critique, activeProject);
+
   useEffect(() => {
     shown.current = activeProject;
     setProjects(null);
-    if (wallet) {
+    if (wallet && activeProject) {
       fetchProjects();
       fetchUserSubmission();
     }
@@ -107,6 +115,7 @@ export default function Projects() {
 
   const fetchProjects = async () => {
     const wanted = shown.current;
+    if (!wanted) return;
     try {
       const res = await fetch(`${API.projects}/${wanted}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -373,6 +382,15 @@ export default function Projects() {
           <section className="all">
             <h2 className="section">All submissions</h2>
             {projects?.length > 0 && <p className="soft">Every investment fills in more of the grid around a work. At {FULL.toLocaleString()} CritCoin it's solid.</p>}
+            {closed && projects?.length > 0 && (
+              <div className="flag part">
+                <p>
+                  <strong>You can't send CritCoin to Project {activeProject} right now.</strong> The critique is for Project {critique.project}, so
+                  until it ends, sends go only to Project {critique.project} works.
+                </p>
+                <button type="button" className="btn" onClick={() => setActiveProject(critique.project)}>Go to Project {critique.project}</button>
+              </div>
+            )}
             {/* During a critique each send form shows the critique limit instead. */}
             {invested24h && critiqueLimit.status && !critiqueLimit.status.open && (
               <div>

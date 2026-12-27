@@ -444,7 +444,7 @@ async function phone(t) {
   const signatures = (mm) => mm.asked.filter((m) => m === "personal_sign").length;
   const shot = (page, name) => page.screenshot({ path: path.join(OUT, `phone-${name}.png`) });
   const signInButton = (page) => page.getByRole("button", { name: "Sign in", exact: true }).first();
-  const P1 = async (p) => Project.findOne({ authorWallet: p.wallet, projectNumber: 1 });
+  const P1 = async (p) => Project.findOne({ authorWallet: p.wallet, projectNumber: project() });
   const total = async (p) => (await P1(p)).totalReceived;
 
   console.log("\nSITE: signing in and investing on a phone (390px, scripted MetaMask)");

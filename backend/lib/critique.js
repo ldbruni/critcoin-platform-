@@ -20,6 +20,7 @@ const InvestmentHold = require("../models/InvestmentHold");
 const Transaction = require("../models/Transaction");
 const PendingSend = require("../models/PendingSend");
 const Profile = require("../models/Profiles");
+const Project = require("../models/Project");
 const { isWhitelisted } = require("./whitelist");
 const { NOT_DUPLICATE, REAL_TX_HASH } = Transaction;
 
@@ -189,12 +190,19 @@ function inTurn(wallet, work) {
 //   exempt  no limit applies: no open critique, the admin, or not a send to a student
 //   ok      within the limit; the amount is now held under `holdId`
 //   over    more than what's left; nothing held
+//   elsewhere  from the card of a project this critique isn't for; nothing held
 //   repeat  identical to a send minutes ago; ask, then call again with confirmRepeat
-async function reserve({ holdId, fromWallet, toWallet, amount, confirmRepeat }) {
+async function reserve({ holdId, fromWallet, toWallet, amount, projectId, confirmRepeat }) {
   const critique = await getOpen();
   if (!critique) return { status: "exempt", open: false };
   const admin = adminWallet();
   if (fromWallet === admin || toWallet === admin || fromWallet === toWallet) return { status: "exempt", open: true };
+  // `projectId`: the card it was sent from. Home sends have none, and are credited
+  // to the critique's project anyway.
+  if (projectId) {
+    const project = await Project.findById(projectId).select("projectNumber").lean();
+    if (project?.projectNumber !== critique.projectNumber) return { status: "elsewhere", project: critique.projectNumber };
+  }
   const isStudent = await Profile.exists({ wallet: toWallet, archived: { $ne: true } }) || await isWhitelisted(toWallet);
   if (!isStudent) return { status: "exempt", open: true };
 
