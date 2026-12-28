@@ -8,21 +8,21 @@
 @font-face { font-family: "Atkinson Next"; src: url("./fonts/atkinson-next.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
 
 :root {
-  --paper: #c8cfa8;       /* sage */
-  --paper-lit: #e9ecdc;   /* fields, and the row being pointed at */
-  --ink: #143b59;
-  --ink-soft: #2a4d62;    /* second-level text */
-  --hair: #899b8c;        /* hairlines */
-  --grid: #a0ae97;        /* the hairlines around a picture */
-  --fill-1: #143b59;      /* what investments thicken: each work is one of these */
-  --fill-2: #52176b;
-  --fill-3: #5a6b17;
-  --drift-1: #c2caa5;     /* the lines behind the page: barely darker than it */
-  --drift-2: #c4caa6;
-  --drift-3: #c1c99f;
-  --move: #5a6b17;
-  --on-ink: #c8cfa8;
-  --on-ink-soft: #adb99c;
+  --paper: #143b59;       /* petrol blue; the ink on it is sage */
+  --paper-lit: #0f2c43;   /* fields, and the row being pointed at */
+  --ink: #c8cfa8;
+  --ink-soft: #adb99c;    /* second-level text */
+  --hair: #536f75;        /* hairlines */
+  --grid: #3c5c6a;        /* the hairlines around a picture */
+  --fill-1: #c8cfa8;      /* what investments thicken: each work is one of these */
+  --fill-2: #c79be0;
+  --fill-3: #a6b04a;
+  --drift-1: #1c425d;     /* the lines behind the page: barely lighter than it */
+  --drift-2: #1d4060;
+  --drift-3: #1b4157;
+  --move: #a6b04a;
+  --on-ink: #143b59;
+  --on-ink-soft: #2a4d62;
 
   /* The gothic face is for the name and page titles only, large, and never for a
      number. */
@@ -33,7 +33,7 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-html { background: var(--paper); -webkit-text-size-adjust: 100%; }
+html { color-scheme: dark; background: var(--paper); -webkit-text-size-adjust: 100%; }
 body {
   margin: 0; color: var(--ink);
   font: 400 var(--s2)/1.5 var(--text);
@@ -65,8 +65,8 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .btn:hover:not(:disabled) { background: var(--ink); color: var(--on-ink); }
 .btn:active:not(:disabled) { transform: translateY(1px); }
 .btn:disabled { border-color: var(--hair); color: var(--ink-soft); cursor: not-allowed; }
-.btn-move { background: var(--move); border-color: var(--move); color: #fff; }
-.btn-move:hover:not(:disabled) { background: #414e0e; border-color: #414e0e; color: #fff; }
+.btn-move { background: var(--move); border-color: var(--move); color: var(--on-ink); }
+.btn-move:hover:not(:disabled) { background: #bcc665; border-color: #bcc665; color: var(--on-ink); }
 .btn-move:disabled { background: transparent; }
 .btn-plain {
   min-height: 44px; padding: 0.5rem 0; border: 0; background: none; cursor: pointer;
