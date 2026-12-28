@@ -11,6 +11,7 @@ require("dotenv").config({ path: require("path").join(__dirname, "..", ".env"), 
 const mongoose = require("mongoose");
 const SemesterArchive = require("../models/SemesterArchive");
 const { liveCounts, createArchive } = require("../lib/archiveSnapshot");
+const { archiveBlocked } = require("../lib/designs");
 
 const arg = (name, dflt) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : dflt; };
 
@@ -25,6 +26,7 @@ const arg = (name, dflt) => { const i = process.argv.indexOf(name); return i > 0
   console.log(`Database: ${mongoose.connection.name}   Mode: ${commit ? "COMMIT" : "preview (no writes)"}\n"${name}" - ${description}`);
   for (const [k, v] of Object.entries(await liveCounts())) console.log(`  ${k.padEnd(14)} ${v.inScope} of ${v.total}`);
   if (await SemesterArchive.exists({ name })) throw new Error(`An archive named "${name}" already exists`);
+  if (archiveBlocked()) throw new Error(archiveBlocked());
   if (commit) {
     const a = await createArchive({ name, description, archivedBy: process.env.ADMIN_WALLET, duplicatesReviewed: note !== undefined, duplicatesNote: note });
     const rec = a.adminRecord || {};

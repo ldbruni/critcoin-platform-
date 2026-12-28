@@ -188,6 +188,7 @@ async function main() {
     assert.deepStrictEqual(body.posts.map((p) => p.text), ["a3", "a2", "a1"]);
     assert.strictEqual(body.quota.today, 3);
     assert.strictEqual(body.quota.runStatus, "unscheduled");
+    assert.strictEqual(body.quota.timeZone, "America/Detroit", "nothing saved: the class's own time zone");
   });
   await check("with a run scheduled 3 days ago it is day 4 of 14", async () => {
     const start = dayKey(new Date(Date.now() - 3 * 86400000), "America/New_York");
@@ -232,6 +233,9 @@ async function main() {
   });
 
   console.log("Semester archive");
+  // As at the end of a semester, once the live design is frozen (lib/designs.js).
+  const { FROZEN_DESIGNS, LIVE_DESIGN } = require("../lib/designs");
+  if (!FROZEN_DESIGNS.includes(LIVE_DESIGN)) FROZEN_DESIGNS.push(LIVE_DESIGN);
   let archiveId;
   await check("archive captures feed posts with authorship", async () => {
     const res = await postJson("/api/archive/create", { name: "Test Semester" }, admin);

@@ -143,12 +143,12 @@ incomplete. Verified against Project 5.
 | [backend/models/Project.js](backend/models/Project.js) | `projectNumber` schema `max:` — the hard gate; a write above it is rejected |
 | [backend/routes/projects.js](backend/routes/projects.js) | live leaderboard loop, `GET /:projectNumber` bounds, `POST /` bounds |
 | [backend/routes/archive.js](backend/routes/archive.js) | **archive leaderboard snapshot loop** — miss this and the archive holds the submissions but no leaderboard group |
-| [frontend/src/pages/Projects.js](frontend/src/pages/Projects.js) | project tab bar |
-| [frontend/src/pages/Leaderboard.js](frontend/src/pages/Leaderboard.js) | live leaderboard sections |
+| [frontend/src/v3/pages/Projects.js](frontend/src/v3/pages/Projects.js) | project tab bar |
+| [frontend/src/v3/pages/Leaderboard.js](frontend/src/v3/pages/Leaderboard.js) | live leaderboard sections |
 | [frontend/src/archive/designs/v2/ArchiveApp.js](frontend/src/archive/designs/v2/ArchiveApp.js) | **archived project tabs** — frozen: a new slot needs a new design bundle, or a deliberate, recorded exception — miss this and the data is captured but unreachable |
 | [backend/routes/predictions.js](backend/routes/predictions.js) | validator bound and the `predictionEnabled*` settings keys, *if* the slot gets a prediction round |
-| [frontend/src/pages/Prediction.js](frontend/src/pages/Prediction.js) | `PROJECTS`, *if* the slot gets a prediction round |
-| [frontend/src/pages/Admin.js](frontend/src/pages/Admin.js) | prediction toggle list, *if* the slot gets a prediction round |
+| [frontend/src/v3/pages/Prediction.js](frontend/src/v3/pages/Prediction.js) | `PROJECTS`, *if* the slot gets a prediction round |
+| [frontend/src/v3/admin/Before.js](frontend/src/v3/admin/Before.js) | project lists in Deploy CritCoin and Sync from Chain; prediction toggle list, *if* the slot gets a prediction round |
 
 Not every slot has a prediction round: **Project 1 does not**. Predictions cover
 projects 2–5.
@@ -171,7 +171,7 @@ projects 2–5.
 
 | Field | What | Public? |
 |---|---|---|
-| `designVersion` | `v1` or `v2`: the design the semester ran on, so the archive opens in it. Fall 2025 and Winter 2026 are `v1` (`backend/migrations/tag-archive-designs.js`); a missing value reads as `v1`. | yes |
+| `designVersion` | `v1` or `v2`, later any version in `FROZEN_DESIGNS` (`backend/lib/designs.js`): the design the semester ran on, so the archive opens in it. Fall 2025 and Winter 2026 are `v1` (`backend/migrations/tag-archive-designs.js`); a missing value reads as `v1`. | yes |
 | `projects[].projectId` | The live project's `_id`. | yes |
 | `transactions[].relatedId`, `projectNumber`, `projectTitle`, `blockNumber` | Which project an investment credited, so totals can be recomputed from the archive alone. | yes |
 | `bounties[].completedAt` | | yes |
@@ -228,6 +228,13 @@ with the review. `verify-archive` reports them and never fails on them.
    live theme, base styles and shared components changed renders byte-identical
    computed styles on every archive page, in v2 and Classic.
 
+**Not saved for this archive.** Fall 2025 and Winter 2026 were archived before the
+site stored source counts, balances, or which project each investment went to.
+The figures can't be recovered, and are never made up. For those two (they have no
+`sourceFingerprint`) checks 1 and 3 print `PART` and name what was not saved,
+instead of failing; everything the archives do hold is still checked. For any
+archive made since, a missing figure is a failure.
+
 The script reads the API's rate-limit headers and waits for the next window
 rather than using it up, so a production run can take over 15 minutes.
 
@@ -236,13 +243,15 @@ with live data gone, any page still reading it fails check 2.
 
 ## Archive design
 
-`/archive` is a separate application (`frontend/src/index.js` routes on the
-first page load). `frontend/src/archive/ArchiveEntry.js` loads the frozen
+The list at `/archive` is a live v3 page (`frontend/src/v3/pages/ArchiveList.js`).
+Every address below it, `/archive/:id/…`, is a separate application
+(`frontend/src/index.js` routes on the first page load). `frontend/src/archive/ArchiveEntry.js` loads the frozen
 bundle for the archive's `designVersion`; `designs/v2/` holds frozen copies of
 the v2 styles (including bootstrap 4.6.1 and `mobile-fix.css`), `ThemeScope`,
 `FeedGrid`, the Cloudinary helper and the nav chrome, and renders v1 through the
-frozen `theme-v1.css`. The live site links to it with a full page load, so
-their styles never mix. Bundles are never edited; see CLAUDE.md, "Frozen designs".
+frozen `theme-v1.css`. The list opens a semester, and "Back to
+Archives" returns, with a full page load, so their styles never mix. No archive can be created while
+the live design has no bundle here (`backend/lib/designs.js`). Bundles are never edited; see CLAUDE.md, "Frozen designs".
 
 ## Clear-current behavior (post-archive reset)
 

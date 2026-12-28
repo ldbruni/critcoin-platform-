@@ -318,7 +318,7 @@ export default function Archive() {
       {/* Header */}
       <div style={{ marginBottom: "2rem" }}>
         <div className="classic-toggle-row" style={{ display: "flex", justifyContent: "flex-end" }}>{classicToggle}</div>
-        <Link to={withView("/archive")} className="artistic-btn" style={{
+        <Link reloadDocument to="/archive" className="artistic-btn" style={{
           display: "inline-block",
           marginBottom: "1rem",
           background: 'rgba(37, 99, 235, 0.1)',

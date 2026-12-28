@@ -139,6 +139,8 @@ async function access(t) {
     assert.strictEqual((await ok(await post(`/api/comments/${benComment._id}/unvote`, {}, Ana))).upvotes, 1);
     assert.strictEqual((await go("DELETE", `/api/comments/${comment._id}`, { headers: await auth(Ana), body: {} })).code, 200);
     await ok(await post("/api/predictions", { predictedWallet: Ben.wallet, projectNumber: 3 }, Ana));
+    assert.strictEqual((await post("/api/predictions", { predictedWallet: Ben.wallet, projectNumber: 4 }, admin)).code, 403, "the instructor predicts");
+    assert.strictEqual((await post("/api/predictions", { predictedWallet: admin.wallet, projectNumber: 4 }, Ana)).code, 400, "the instructor is picked");
     await ok(await post("/api/profiles/update", { name: "Ana", starSign: "Leo" }, Ana));
     await ok(await post(`/api/projects/${(await projectOf(Ana))._id}/rotation`, { rotation: 90 }, Ana));
     await ok(await post(`/api/projects/${benProject._id}/rotation`, { rotation: 0 }, admin));
@@ -444,7 +446,7 @@ async function phone(t) {
   const signatures = (mm) => mm.asked.filter((m) => m === "personal_sign").length;
   const shot = (page, name) => page.screenshot({ path: path.join(OUT, `phone-${name}.png`) });
   const signInButton = (page) => page.getByRole("button", { name: "Sign in", exact: true }).first();
-  const P1 = async (p) => Project.findOne({ authorWallet: p.wallet, projectNumber: 1 });
+  const P1 = async (p) => Project.findOne({ authorWallet: p.wallet, projectNumber: project() });
   const total = async (p) => (await P1(p)).totalReceived;
 
   console.log("\nSITE: signing in and investing on a phone (390px, scripted MetaMask)");
@@ -545,7 +547,7 @@ async function phone(t) {
   });
   await check("an expired sign-in asks again and keeps what was typed", async () => {
     const { page, mm, context } = await openAs(Eli, "/forum", size, fresh);
-    await page.getByRole("button", { name: "Connect Wallet" }).click();
+    await page.getByRole("button", { name: "Sign in", exact: true }).click(); // already connected
     await expectText(page, "Signed in as");
     const text = "Typed before my sign-in ran out";
     const box = page.getByPlaceholder(/Write your message/);

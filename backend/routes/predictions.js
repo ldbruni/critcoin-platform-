@@ -5,7 +5,7 @@ const Prediction = require("../models/Prediction");
 const Profile = require("../models/Profiles");
 const SystemSettings = require("../models/SystemSettings");
 const { requirePageVisible } = require("../lib/pageVisibility");
-const { requireSignIn, claimsAnother } = require("../lib/session");
+const { requireSignIn, isAdmin, claimsAnother } = require("../lib/session");
 
 // Every route here is the live Prediction page's API; while the page is hidden
 // only the admin gets through. The archive reads predictions through
@@ -110,6 +110,9 @@ router.post("/", requireSignIn, validatePrediction, async (req, res) => {
   const { predictedWallet, projectNumber = 2 } = req.body;
   const predictorLower = req.wallet;
   const predictedLower = predictedWallet.toLowerCase();
+  // The instructor isn't one of the students.
+  if (isAdmin(req)) return res.status(403).json({ error: "Only students make predictions" });
+  if (predictedLower === process.env.ADMIN_WALLET?.toLowerCase()) return res.status(400).json({ error: "Pick a student" });
 
   try {
     // 1. Check if predictions are enabled for this project

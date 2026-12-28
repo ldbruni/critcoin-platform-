@@ -166,12 +166,12 @@ npx hardhat test
 │
 ├── frontend/
 │   └── src/
-│       ├── App.js                # routes + nav, admin gating
-│       ├── pages/                # Admin, Archive, Bounties, Explorer, FormPage,
-│       │                         # Leaderboard, Prediction, Profiles, Projects
-│       ├── components/           # Dapp (home), wallet + tx UI components
+│       ├── index.js              # /archive/<id> or the live site
+│       ├── v3/                   # the live site: pages/, admin/, v3.css
+│       ├── archive/              # past semesters, frozen designs
+│       ├── components/, utils/   # critique limit, chain links, sign-in, sending
 │       ├── contracts/            # Token.json, contract-address.json, sepolia.json
-│       └── styles/artistic.css
+│       └── styles/theme-v1.css   # frozen, used only by the archive
 │
 ├── DEPLOYMENT.md                 # production deploy guide
 ├── HANDOFF.md                    # architecture + maintainer handoff

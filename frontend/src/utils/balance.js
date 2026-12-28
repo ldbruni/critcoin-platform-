@@ -8,19 +8,22 @@
 
 const API_BASE = process.env.REACT_APP_API_URL || "http://localhost:3001";
 
+// The balance, or null when it couldn't be read. Never 0 for a failed read: that
+// tells a student their CritCoin is gone.
 export async function fetchBalance(wallet) {
-  if (!wallet) return 0;
+  if (!wallet) return null;
 
   try {
     const res = await fetch(`${API_BASE}/api/explorer/balance/${wallet}`);
     if (!res.ok) {
       console.error("Balance fetch failed:", res.status);
-      return 0;
+      return null;
     }
     const data = await res.json();
-    return Number(data.balance) || 0;
+    const balance = Number(data.balance ?? NaN);
+    return Number.isFinite(balance) ? balance : null;
   } catch (err) {
     console.error("Balance fetch error:", err);
-    return 0;
+    return null;
   }
 }

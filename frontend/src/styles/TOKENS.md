@@ -1,7 +1,12 @@
-# CritCoin theming — how it works
+# CritCoin theming — how v1 and v2 work
 
-Four stylesheets, imported in this order from
-[App.js](../App.js) (which `index.js` imports **before** `bootstrap.css` — that
+> This layer now runs only in the archive. The live site is v3, with one
+> stylesheet ([v3.css](../v3/v3.css)) and no themes. Apart from `theme-v1.css`,
+> which is here, the files below are the frozen copies in
+> [archive/designs/v2](../archive/designs/v2/).
+
+Four stylesheets, imported in this order from the bundle's
+[index.js](../archive/designs/v2/index.js) (**before** `bootstrap.css` — that
 ordering is load-bearing, see [Cascade](#cascade)):
 
 | File | Holds |
@@ -9,7 +14,7 @@ ordering is load-bearing, see [Cascade](#cascade)):
 | `base.css` | Webfont load, box-sizing reset, structural body geometry, the global `@keyframes` registry, the scrollbar, the Classic Mode toggle |
 | `theme-rules.css` | Every themed rule body, written once and shared by all themes, driven by tokens |
 | `theme-v1.css` | Token **values** for the original design. ❄ Frozen ❄ |
-| `theme-v2.css` | Token **values** for the current design |
+| `theme-v2.css` | Token **values** for v2 |
 
 The split is deliberate: **what differs between themes is token values, not rule
 bodies.** Where v2 needs a rule to be *absent* rather than re-valued (the
@@ -17,7 +22,7 @@ retired animations), `theme-v2.css` overrides it explicitly.
 
 ## Applying a theme
 
-[`<ThemeScope>`](../theme/ThemeScope.js) puts `theme-v1` / `theme-v2` on a
+[`<ThemeScope>`](../archive/designs/v2/ThemeScope.js) puts `theme-v1` / `theme-v2` on a
 wrapper `<div>`. With `pageLevel`, it also puts `theme-page-v1` /
 `theme-page-v2` on `<body>` for the duration of the route.
 
@@ -106,7 +111,7 @@ token whose v1 value equals the current **effective** rendered value (often
 2. Set the token's v1 value to the exact literal removed — that keeps the
    output byte-identical — and give it an intentional v2 value.
 3. **Never tokenize layout properties** (padding, margin, grid, flex, width).
-   [mobile-fix.css](../mobile-fix.css) matches on inline-style *strings*
+   [mobile-fix.css](../archive/designs/v2/css/mobile-fix.css) matches on inline-style *strings*
    (`div[style*="padding"]`, `[style*="display: grid"]`); moving those values
    would silently break mobile layout.
 4. Record the literal → token mapping for that page below, so a reviewer can

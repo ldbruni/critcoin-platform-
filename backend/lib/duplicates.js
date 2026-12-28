@@ -151,7 +151,7 @@ async function planMark({ transactionId, adjustmentIds }) {
       _id: String(project._id), projectNumber: project.projectNumber, title: project.title,
       before: project.totalReceived || 0, after: (project.totalReceived || 0) - tx.amount
     },
-    warnings: changes.filter((c) => c.after < 0).map((c) => `${c.name}'s balance would go negative (${c.after.toLocaleString()} CC)`),
+    warnings: changes.filter((c) => c.after < 0).map((c) => `${c.name}'s balance would go negative (${c.after.toLocaleString()} CritCoin)`),
     _write: { tx, removedAdjustments, projectId: project?._id }
   };
 }

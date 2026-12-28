@@ -15,11 +15,16 @@
 //      public responses carry no birthdays, Feed authors or balances; each
 //      archive opens in its own design. The browser keeps normal web security,
 //      so an API that refuses the site's address (CORS) fails here.
+//      The live site's list opens every archive, and each leads back to it.
 //   3. Project totals, leaderboard order and balances match.
 //   4. Every image loads, rotated ones with their rotation.
 //   5. Changing the live theme and a live component leaves archive pages
 //      unchanged: the archive bundle imports nothing from the live site, and a
 //      build with mutated live styles/components renders identical archive pages.
+//
+// PART means everything the archive holds passed, but it never stored some figures
+// (Fall 2025 and Winter 2026: "not saved for this archive"). Nothing is invented to
+// fill them in.
 //
 // Suspected double sends and ledger-vs-chain mismatches are reported, never failed.
 // Run it after a clear as well: that is what exposes a page still reading live data.
@@ -37,6 +42,7 @@ const mongoose = require("mongoose");
 const SemesterArchive = require("../models/SemesterArchive");
 const { verifyData, checkPublicShape } = require("../lib/archiveVerify");
 const { sourceFingerprint } = require("../lib/archiveSnapshot");
+const { LIVE_DESIGN, FROZEN_DESIGNS } = require("../lib/designs");
 
 const arg = (name, dflt) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : dflt; };
 const flag = (name) => process.argv.includes(name);
@@ -96,7 +102,7 @@ function expectations(archive) {
   };
 }
 
-const check = (id, name) => ({ id, name, passed: true, failures: [], notes: [] });
+const check = (id, name) => ({ id, name, passed: true, failures: [], notes: [], notSaved: [] });
 const fail = (c, msg) => { c.passed = false; c.failures.push(msg); };
 
 // Scroll the whole page so lazy images load, then report broken ones.
@@ -202,6 +208,32 @@ async function checkDesignDefaults(browser, { frontend, api }) {
   return c;
 }
 
+// 2e. The live site's list opens every archive, and each has a way back to it.
+async function checkList(browser, { frontend, api }) {
+  const c = check("2e", "The list opens each archive, and Back to Archives returns to it");
+  const list = await (await apiFetch(`${api}/api/archive`)).json();
+  await Promise.all(Object.entries(VIEWPORTS).map(async ([vpName, vp]) => {
+    const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, isMobile: vp.isMobile, hasTouch: vp.hasTouch });
+    const page = await context.newPage();
+    watchRate(page, api);
+    for (const a of list) {
+      await pace(REQUESTS_PER_PAGE * 3);
+      try {
+        await page.goto(`${frontend}/archive`, { waitUntil: "domcontentloaded" });
+        await page.locator(`a.period[href="/archive/${a._id}"]`).click({ timeout: 20000 });
+        await page.waitForSelector(`.theme-${a.designVersion}[data-theme-scope="page"]`, { timeout: 20000 });
+        await page.getByText("Back to Archives").click({ timeout: 20000 });
+        await page.locator(`a.period[href="/archive/${a._id}"]`).waitFor({ timeout: 20000 });
+        const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        if (wide > 1) fail(c, `the list @${vpName} scrolls sideways by ${wide}px`);
+      } catch (err) { fail(c, `"${a.name}" @${vpName}: ${err.message.split("\n")[0]}`); }
+    }
+    await context.close();
+  }));
+  c.notes.push(`${list.length} archives opened and closed at ${Object.keys(VIEWPORTS).length} widths`);
+  return c;
+}
+
 // 2d. The API accepts requests from the site's own address in a browser with
 // normal web security, and an archive page survives being opened directly and
 // refreshed.
@@ -279,19 +311,25 @@ async function buildCopy(dir, api, mutate) {
   for (const item of ["src", "public", "package.json"]) fs.cpSync(path.join(FRONTEND, item), path.join(dir, item), { recursive: true });
   execSync(process.platform === "win32" ? `mklink /J "${path.join(dir, "node_modules")}" "${path.join(FRONTEND, "node_modules")}"` : `ln -s "${path.join(FRONTEND, "node_modules")}" "${path.join(dir, "node_modules")}"`, { shell: process.platform === "win32" ? "cmd.exe" : "/bin/sh", stdio: "ignore" });
   if (mutate) {
-    // The live theme: different values and a different layout.
-    fs.appendFileSync(path.join(dir, "src/styles/theme-v2.css"), `
-.theme-v2, body.theme-page-v2 { --surface-card: #ff00ff; --text-body: #00ff00; --text-muted: #0000ff; --font-heading: "Comic Sans MS"; }
-.theme-v2 .artistic-card { padding: 77px !important; border-radius: 0 !important; }
-.theme-v2 h1, .theme-v2 h2 { letter-spacing: 9px !important; }
+    const change = (file, edit) => {
+      const full = path.join(dir, "src", file);
+      const before = fs.readFileSync(full, "utf8");
+      const after = edit(before);
+      if (after === before) throw new Error(`check 5 no longer changes ${file}; update buildCopy`);
+      fs.writeFileSync(full, after);
+    };
+    // The live stylesheet: different values and a different layout. Selectors
+    // the archive uses too, so a stylesheet leaking into it would show.
+    change("v3/v3.css", (css) => `${css}
+:root { --ink: #ff00ff; --paper: #00ff00; --surface-card: #ff00ff; --text-body: #00ff00; --font-heading: "Comic Sans MS"; }
+body { margin-top: 40px !important; }
+h1, h2 { letter-spacing: 9px !important; }
+.nav-link, .artistic-card { padding: 30px !important; }
 `);
-    fs.appendFileSync(path.join(dir, "src/styles/base.css"), "\nbody { margin-top: 40px !important; }\n");
-    fs.appendFileSync(path.join(dir, "src/mobile-fix.css"), "\n.nav-link { padding: 30px !important; }\n");
-    // Live components the archive used to share.
-    const feed = path.join(dir, "src/components/FeedGrid.js");
-    fs.writeFileSync(feed, fs.readFileSync(feed, "utf8").replace(/return \(/, 'return (<div data-mutated="1" style={{ padding: 50, border: "9px solid red" }}>{null}</div>) || ('));
-    const scope = path.join(dir, "src/theme/ThemeScope.js");
-    fs.writeFileSync(scope, fs.readFileSync(scope, "utf8").replace('data-theme-scope={pageLevel ? "page" : "region"}', 'data-theme-scope={pageLevel ? "page" : "region"} style={{ outline: "5px solid red", padding: 20 }}'));
+    // Live components, and the helpers with the same names as the archive's own.
+    change("v3/Shell.js", (js) => js.replace('<header className="bar">', '<header className="bar" style={{ outline: "5px solid red", padding: 20 }}>'));
+    change("v3/FeedGrid.js", (js) => js.replace(/return \(/, 'return (<div style={{ padding: 50, border: "9px solid red" }}>{null}</div>) || ('));
+    change("utils/cloudinary.js", (js) => js.replace("c_limit,w_400", "c_limit,w_40"));
   }
   await promisify(exec)("npx react-scripts build", { cwd: dir, maxBuffer: 1 << 26, env: { ...process.env, CI: "false", REACT_APP_API_URL: api, PUBLIC_URL: "/", GENERATE_SOURCEMAP: "false", BUILD_PATH: path.join(dir, "build") } });
   return path.join(dir, "build");
@@ -345,6 +383,11 @@ async function checkIsolation(browser, archive, { api, skipBuild, workDir }) {
   const closure = importClosure(path.join(FRONTEND, "src", "archive", "ArchiveEntry.js"));
   if (closure.outside.length) fail(c, `archive bundle imports live files: ${closure.outside.join(", ")}`);
   else c.notes.push(`archive bundle: ${closure.files} files, none outside src/archive except the frozen theme-v1.css`);
+  // What the server thinks is frozen is what the site can open.
+  const entry = fs.readFileSync(path.join(FRONTEND, "src", "archive", "ArchiveEntry.js"), "utf8");
+  const bundles = [...entry.matchAll(/^\s*(v\d+): \(\) => import\("\.\/designs\/(v\d+)"\)/gm)].filter((m) => fs.existsSync(path.join(FRONTEND, "src", "archive", "designs", m[2], "index.js"))).map((m) => m[1]);
+  if (bundles.join() !== FROZEN_DESIGNS.join()) fail(c, `backend/lib/designs.js lists ${FROZEN_DESIGNS.join(", ")} as frozen, ArchiveEntry.js opens ${bundles.join(", ")}`);
+  if (!fs.existsSync(path.join(FRONTEND, "src", LIVE_DESIGN))) fail(c, `backend/lib/designs.js says the live design is ${LIVE_DESIGN}, but frontend/src/${LIVE_DESIGN} doesn't exist`);
   const liveEntry = fs.readFileSync(path.join(FRONTEND, "src", "index.js"), "utf8");
   if (!/archive\/ArchiveEntry/.test(liveEntry)) fail(c, "src/index.js does not route /archive to the archive bundle");
   if (skipBuild) { c.notes.push("mutated rebuild skipped (--skip-isolation-build)"); return c; }
@@ -405,6 +448,7 @@ async function checkIsolation(browser, archive, { api, skipBuild, workDir }) {
     checks.push(await checkBrowserAccess(browser, archive, { frontend, api }));
     checks.push(await checkPublic(archive, api));
     checks.push(await checkDesignDefaults(browser, { frontend, api }));
+    checks.push(await checkList(browser, { frontend, api }));
     checks.push(data.checks[1], data.checks[2]);
     checks.push(await checkIsolation(browser, archive, { api, skipBuild: flag("--skip-isolation-build"), workDir: path.join(outDir, "isolation") }));
   } finally {
@@ -412,7 +456,8 @@ async function checkIsolation(browser, archive, { api, skipBuild, workDir }) {
   }
 
   for (const c of checks) {
-    console.log(`${c.passed ? "PASS" : "FAIL"}  ${c.id}. ${c.name}`);
+    console.log(`${!c.passed ? "FAIL" : c.notSaved.length ? "PART" : "PASS"}  ${c.id}. ${c.name}`);
+    for (const s of c.notSaved) console.log(`        ? not saved for this archive: ${s}`);
     for (const f of c.failures) console.log(`        x ${f}`);
     for (const n of c.notes) console.log(`        - ${n}`);
   }
@@ -421,10 +466,12 @@ async function checkIsolation(browser, archive, { api, skipBuild, workDir }) {
     at: new Date(), passed, comparedWith: data.comparedWith, frontend, api,
     // clear-current accepts this only if the live data still has this fingerprint.
     fingerprint: await sourceFingerprint(),
-    checks: checks.map(({ id, name: n, passed: p, failures }) => ({ id, name: n, passed: p, failures }))
+    checks: checks.map(({ id, name: n, passed: p, failures, notSaved }) => ({ id, name: n, passed: p, failures, ...(notSaved.length && { notSaved }) }))
   };
   fs.writeFileSync(path.join(outDir, "report.json"), JSON.stringify(result, null, 2));
-  console.log(`\n${passed ? "verify-archive PASSED" : "verify-archive FAILED"}   screenshots and report: ${outDir}`);
+  const partial = checks.filter((c) => c.notSaved.length).map((c) => c.id);
+  const except = partial.length ? ` (checks ${partial.join(" and ")} in part: some figures were not saved for this archive)` : "";
+  console.log(`\n${passed ? "verify-archive PASSED" : "verify-archive FAILED"}${except}   screenshots and report: ${outDir}`);
 
   if (flag("--record")) {
     // History is kept; `verification` is the latest run.

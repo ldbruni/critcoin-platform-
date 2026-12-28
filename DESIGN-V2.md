@@ -1,5 +1,8 @@
 # CritCoin design v2 — "Dark Sleek Ledger"
 
+> **No longer the live design.** v3 replaced it (see CLAUDE.md, "Design Brief").
+> v2 lives on in the archive bundle, `frontend/src/archive/designs/v2/`.
+
 The redesign brief: **a calmer, more legible base layer that keeps a few
 signature quirks and lets them land harder.** At Checkpoint 2 the direction
 sharpened — the first (light parchment) draft read as a quieting of v1 rather
@@ -15,7 +18,7 @@ letterpress design). There is no light variant and no OS-theme switch in the
 app; Classic Mode swaps the whole scope back to `theme-v1`.
 
 Built on the Phase 2 machinery ([frontend/src/styles/TOKENS.md](frontend/src/styles/TOKENS.md)):
-values live in [theme-v2.css](frontend/src/styles/theme-v2.css) as tokens the
+values live in [theme-v2.css](frontend/src/archive/designs/v2/css/theme-v2.css) as tokens the
 shared rule layer consumes, plus real-specificity `.theme-v2` overrides for the
 things that must beat bootstrap.
 

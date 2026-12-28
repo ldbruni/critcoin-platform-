@@ -132,7 +132,7 @@ Deploy (see §12): `GET /deploy/roster/:adminWallet` — the checklist; read-onl
 Admin grants (see §13): `GET /grants/:adminWallet` · `POST /grants/category` `{ transactionId, category, bountyId? }`
 Diagnostics: `GET /reconcile/:adminWallet` — **read-only**, never writes and never sends a transaction
 Chain sync (see §13): `GET /chain-sync/status/:adminWallet` · `GET /chain-sync/preview/:adminWallet?since=&project=` · `POST /chain-sync/commit` · `POST /chain-sync/run` · `POST /ledger/adjust`
-Critique (see §14): `POST /critique/open` `{ project }` · `POST /critique/end`
+Critique (see §14): `POST /critique/open` `{ project }` · `POST /critique/end` · `GET /critique/live` (read-only: who has invested, what's left, sends that failed or are in progress, and the last sync)
 Recategorize (see §13): `POST /recategorize/preview` · `POST /recategorize/commit` `{ ids, investor?, recipient?, project?, amount? }` · `POST /recategorize/undo/preview` · `POST /recategorize/undo/commit` `{ transactionId }`
 Change project (see §13): `POST /investments/move/preview` · `POST /investments/move/commit` `{ transactionId, projectNumber }`
 Duplicates (see §13): `GET /duplicates/:adminWallet` · `POST /duplicates/preview` · `POST /duplicates/commit` `{ transactionId, adjustmentIds? }` · `POST /duplicates/undo/preview` · `POST /duplicates/undo/commit` `{ transactionId }`
@@ -154,8 +154,15 @@ The unique `txHash` makes each transfer count once, whether the page's report or
 
 ## 6. Semester reset workflow
 
-Admin → **Semester** tab. Order matters:
+Admin → **Semester**. Order matters:
 
+0. **Freeze the design.** An archive opens in the design its semester ran on, so
+   one can't be made (409; Admin → Semester → Archive says why) until the live
+   design has a frozen version. Copy it to `frontend/src/archive/designs/<version>/`
+   as a viewer that imports nothing live, tag it and keep an archive branch, map it
+   in `frontend/src/archive/ArchiveEntry.js`, and add it to `FROZEN_DESIGNS` in
+   `backend/lib/designs.js`. verify-archive check 5 fails if those two disagree.
+   When a new design goes live, change `LIVE_DESIGN` there.
 1. **Preview** (`GET /api/archive/preview`) — live counts of what will be captured.
 2. **Create archive** (`POST /api/archive/create`) — requires a unique name. Snapshots active profiles, active projects, visible posts with their comment trees, all transactions, all bounties, active predictions, visible feed posts (with authorship), and a computed leaderboard. Wallet addresses are resolved to display names at snapshot time so archives stay readable after profiles are deleted.
 3. **Clear current** (`POST /api/archive/clear-current`) — requires `confirmed: true`. Hard-deletes profiles (**except the admin wallet**), projects, posts, comments, transactions, predictions, and feed posts, and clears the chain sync's saved start time so auto-sync pauses until the next semester's first manual sync (otherwise it would re-import the cleared semester's transfers).
@@ -208,15 +215,15 @@ Ordered roughly by how much trouble they'll cause.
 
 4. **`build/` is committed to the working tree but gitignored.** It's a stale leftover of the Vercel output-directory experiments (`9e23693`, `ecab348`). Ignore it locally.
 
-5. **`Dapp.js` still reads `balanceOf`.** It is the original Hardhat boilerplate demo at `/`, kept deliberately as a standalone wallet playground. It is the one documented exception to the database-balance rule — do not treat it as a pattern to copy.
+5. **`v3/pages/Home.js` still reads `balanceOf`.** It is the original Hardhat boilerplate demo at `/`, kept deliberately as a standalone wallet playground. It is the one documented exception to the database-balance rule — do not treat it as a pattern to copy.
 
 6. **The `:adminWallet` segment in admin GET paths is ignored.** It is left over from before sign-ins. `requireAdmin` guards the whole router, and new routes don't need the segment.
 
-7. **The `Emoji` component is unused.** [frontend/src/components/Emoji.js](frontend/src/components/Emoji.js) exists and [EMOJI-REPLACEMENT-EXAMPLE.md](EMOJI-REPLACEMENT-EXAMPLE.md) documents the plan, but the only call site in `FormPage.js` is commented out and the required PNGs were never added.
+7. **The site uses no emoji** except the 🚀 on Admin's Deploy button, which a test looks for by name.
 
 8. **Rate limits are per visitor address** ([backend/lib/rateLimits.js](backend/lib/rateLimits.js)): 12,000 requests / 15 min for the site, because a class can share one address, and 100 *refused* requests / 15 min on the admin and sign-in routes. A signed-in person is counted by wallet instead, so a stranger on the class wifi can't use up their requests. The address comes from Railway's `X-Real-IP`; `req.ip` is one of Railway's proxies and changes between requests. `/api/health` is exempt, and `/api/critique` counts per wallet.
 
-9. **Ethers v5, not v6.** `new ethers.providers.Web3Provider(...)`, `token.deployed()`, `deployer.getBalance()`. Upgrading to v6 is a breaking change across `Projects.js`, `Admin.js`, `Dapp.js`, `backend/lib/chain.js`, and `scripts/deploy.js`.
+9. **Ethers v5, not v6.** `new ethers.providers.Web3Provider(...)`, `token.deployed()`, `deployer.getBalance()`. Upgrading to v6 is a breaking change across `utils/critiqueSend.js`, `v3/admin/sends.js`, `v3/pages/Home.js`, `backend/lib/chain.js`, and `scripts/deploy.js`.
 
 ---
 
@@ -224,11 +231,11 @@ Ordered roughly by how much trouble they'll cause.
 
 | Task | Files |
 |---|---|
-| Add a page | `frontend/src/App.js` (route + nav), new file in `frontend/src/pages/` |
+| Add a page | `PAGES` in `frontend/src/v3/V3Entry.js`, `LINKS` in `frontend/src/v3/Shell.js`, new file in `frontend/src/v3/pages/` |
 | Add an API resource | new file in `backend/routes/`, model in `backend/models/`, mount in `backend/server.js` |
-| Add an admin control | `backend/routes/admin.js` (the router is behind `requireAdmin`), tab in `frontend/src/pages/Admin.js` |
+| Add an admin control | `backend/routes/admin.js` (the router is behind `requireAdmin`), screen in `frontend/src/v3/admin/` (`Before.js`, `During.js`, `After.js` or `Semester.js`), listed in `MOMENTS` in `Admin.js` |
 | Add a toggleable setting | write a `SystemSettings` key via `POST /api/admin/settings`, read it where enforced |
-| Make a page hideable from students | add it to `TOGGLEABLE_PAGES` in `backend/lib/pageVisibility.js`, `router.use(requirePageVisible("<id>"))` on its routes, then wrap its route in `gated(...)` and its nav link in `showLink(...)` in `App.js`. Hidden pages refuse students (403, `pageHidden: true`); the signed-in admin passes. Archive routes ignore it. |
+| Make a page hideable from students | add it to `TOGGLEABLE_PAGES` in `backend/lib/pageVisibility.js`, `router.use(requirePageVisible("<id>"))` on its routes, then wrap it in `<PageGate>` in `frontend/src/v3/V3Entry.js` and give its link the page id in `Shell.js`. Hidden pages refuse students (403, `pageHidden: true`); the signed-in admin passes. Archive routes ignore it. |
 | Change token behavior | `contracts/Token.sol` → `npx hardhat test` → redeploy → copy ABI/address to `frontend/src/contracts/` and `backend/sepolia.json` |
 | Change what the public feed returns | `toPublicPost` in `backend/lib/feed.js` — an allow-list; never spread a `FeedPost` into a public response. Re-run `node backend/scripts/verify-feed.js` |
 | Include new data in archives | `backend/models/SemesterArchive.js` (sub-schema), `backend/lib/archiveSnapshot.js` (capture), `backend/routes/archive.js` (read routes), `backend/lib/archiveVerify.js` (checks); the viewer is frozen (`frontend/src/archive/`), so new data needs a new design bundle — register it in [ARCHIVE-MANIFEST.md](ARCHIVE-MANIFEST.md) |

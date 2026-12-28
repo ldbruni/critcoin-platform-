@@ -25,6 +25,7 @@ const { getPageVisibility } = require("./pageVisibility");
 const { getFeedConfig } = require("./feed");
 const chainSync = require("./chainSync");
 const duplicates = require("./duplicates");
+const { LIVE_DESIGN, archiveBlocked } = require("./designs");
 
 // Collection -> the live documents that count as "this semester", and where
 // they land in the archive. verify-archive compares these counts.
@@ -299,7 +300,7 @@ async function buildSnapshot({ duplicatesReview } = {}) {
 
   return {
     archivedAt: at,
-    designVersion: "v2",
+    designVersion: LIVE_DESIGN,
     stats: {
       totalProfiles: profiles.length,
       totalProjects: projects.length,
@@ -356,7 +357,10 @@ async function buildSnapshot({ duplicatesReview } = {}) {
 
 // Snapshots the live data and stores it as a new archive. Used by
 // POST /api/archive/create and scripts/create-archive.js.
+// Refuses while the live design isn't frozen (lib/designs.js).
 async function createArchive({ name, description, archivedBy, duplicatesReviewed, duplicatesNote }) {
+  const blocked = archiveBlocked();
+  if (blocked) throw new Error(blocked);
   const by = archivedBy.toLowerCase();
   const snapshot = await buildSnapshot({
     duplicatesReview: duplicatesReviewed ? { note: String(duplicatesNote || "").slice(0, 1000), by } : null

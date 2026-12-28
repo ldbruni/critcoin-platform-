@@ -158,7 +158,7 @@ async function planRecategorize({ ids, investor, recipient, project, amount }) {
   const name = await namesFor([from, to]);
   const warnings = changes
     .filter((c) => c.after < 0)
-    .map((c) => `${c.name}'s balance would go negative (${c.after.toLocaleString()} CC)`);
+    .map((c) => `${c.name}'s balance would go negative (${c.after.toLocaleString()} CritCoin)`);
 
   return {
     investment: {

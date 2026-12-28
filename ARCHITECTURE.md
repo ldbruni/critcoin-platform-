@@ -26,7 +26,7 @@ that ledger.
    `GET /api/explorer/balance/:wallet` (backed by
    [backend/lib/balances.js](backend/lib/balances.js)). No page calls
    `balanceOf`. The only exception is
-   [frontend/src/components/Dapp.js](frontend/src/components/Dapp.js), the
+   [frontend/src/v3/pages/Home.js](frontend/src/v3/pages/Home.js), the
    original Hardhat boilerplate demo at `/`, which is not a CritCoin app surface.
 
 2. **Balance is derived, never cached.** It is always
@@ -145,7 +145,7 @@ then knows who is asking for 12 hours ([backend/lib/session.js](backend/lib/sess
   talking to a server without the sign-in route, so the request for the message
   failed, MetaMask was never asked, and the page said only "Error submitting
   post". Now a bar says what is happening, and every failure has its own message
-  and a retry ([frontend/src/components/SignInBar.js](frontend/src/components/SignInBar.js)).
+  and a retry (`SignInBar` in [frontend/src/v3/Shell.js](frontend/src/v3/Shell.js)).
 - **Never after coins have moved.** A send checks that the sign-in has at least
   15 minutes left before MetaMask opens. Nothing asks for a signature afterwards.
 
@@ -195,7 +195,7 @@ still correlate timing. There is no reveal flow because nothing was ever hidden
 server-side.
 
 The quota (posts today / this run) is computed server-side in the class time
-zone (`feedTimeZone`, default `America/New_York`) and shown only to the signed-in
+zone (`feedTimeZone`, default `America/Detroit`) and shown only to the signed-in
 poster and the admin.
 
 ---
