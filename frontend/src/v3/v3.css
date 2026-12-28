@@ -8,21 +8,21 @@
 @font-face { font-family: "Atkinson Next"; src: url("./fonts/atkinson-next.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
 
 :root {
-  --paper: #ffffff;       /* plain white: tinted with the navy, it dulled it */
-  --paper-lit: #f0f2f7;   /* the row being pointed at */
-  --ink: #17306b;
-  --ink-soft: #4a5a86;    /* second-level text */
-  --hair: #b9c0d0;        /* hairlines */
-  --grid: #d5dae4;        /* the hairlines around a picture */
-  --fill-1: #17306b;      /* what investments thicken: each work is one of these */
+  --paper: #c8cfa8;       /* sage */
+  --paper-lit: #e9ecdc;   /* fields, and the row being pointed at */
+  --ink: #143b59;
+  --ink-soft: #2a4d62;    /* second-level text */
+  --hair: #899b8c;        /* hairlines */
+  --grid: #a0ae97;        /* the hairlines around a picture */
+  --fill-1: #143b59;      /* what investments thicken: each work is one of these */
   --fill-2: #52176b;
   --fill-3: #5a6b17;
-  --drift-1: #f3f5f9;     /* the lines behind the page: barely darker than it */
-  --drift-2: #f6f3f8;
-  --drift-3: #f4f6ef;
+  --drift-1: #c2caa5;     /* the lines behind the page: barely darker than it */
+  --drift-2: #c4caa6;
+  --drift-3: #c1c99f;
   --move: #5a6b17;
-  --on-ink: #ffffff;
-  --on-ink-soft: #b9c6e6;
+  --on-ink: #c8cfa8;
+  --on-ink-soft: #adb99c;
 
   /* The gothic face is for the name and page titles only, large, and never for a
      number. */
@@ -75,7 +75,7 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .btn-plain:hover { text-decoration-thickness: 2px; }
 .field {
   width: 100%; min-height: 44px; padding: 0.5rem 0.75rem; border: 1.5px solid var(--ink);
-  background: var(--paper); font-size: 1rem; /* under 16px, iOS zooms in */
+  background: var(--paper-lit); font-size: 1rem; /* under 16px, iOS zooms in */
 }
 .field::placeholder { color: var(--ink-soft); opacity: 1; }
 label > span { display: block; margin-bottom: 0.25rem; font-weight: 700; }

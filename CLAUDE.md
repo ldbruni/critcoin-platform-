@@ -105,8 +105,8 @@ transaction hashes, which place it.
 page titles only, large, and never for a number. *Atkinson Hyperlegible Next* for
 everything else, section headings included. Both OFL, self-hosted.
 
-**Color:** A split complement: navy `#17306b`, olive `#5a6b17`, purple `#52176b`,
-on plain white. The page isn't tinted with the navy, which dulled it. Navy is the text and structure. Any of the three can be
+**Color:** Petrol blue `#143b59` on sage `#c8cfa8`, with olive `#5a6b17` and purple
+`#52176b`. White and pale navy pages were rejected. Blue is the text and structure. Any of the three can be
 a work's color. As a control, olive means only sending CritCoin, never errors or
 deletion.
 
