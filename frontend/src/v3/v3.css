@@ -8,20 +8,20 @@
 @font-face { font-family: "Atkinson Next"; src: url("./fonts/atkinson-next.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
 
 :root {
-  --paper: #eff1f7;
-  --paper-lit: #ffffff;   /* fields, and the row being pointed at */
+  --paper: #ffffff;       /* plain white: tinted with the navy, it dulled it */
+  --paper-lit: #f0f2f7;   /* the row being pointed at */
   --ink: #17306b;
   --ink-soft: #4a5a86;    /* second-level text */
-  --hair: #b6c0da;        /* hairlines */
-  --grid: #d3daea;        /* the hairlines around a picture */
+  --hair: #b9c0d0;        /* hairlines */
+  --grid: #d5dae4;        /* the hairlines around a picture */
   --fill-1: #17306b;      /* what investments thicken: each work is one of these */
   --fill-2: #52176b;
   --fill-3: #5a6b17;
-  --drift-1: #e1e7f2;     /* the lines behind the page: barely darker than it */
-  --drift-2: #ebe4f2;
-  --drift-3: #e6eae3;
+  --drift-1: #f3f5f9;     /* the lines behind the page: barely darker than it */
+  --drift-2: #f6f3f8;
+  --drift-3: #f4f6ef;
   --move: #5a6b17;
-  --on-ink: #eff1f7;
+  --on-ink: #ffffff;
   --on-ink-soft: #b9c6e6;
 
   /* The gothic face is for the name and page titles only, large, and never for a
@@ -75,7 +75,7 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .btn-plain:hover { text-decoration-thickness: 2px; }
 .field {
   width: 100%; min-height: 44px; padding: 0.5rem 0.75rem; border: 1.5px solid var(--ink);
-  background: var(--paper-lit); font-size: 1rem; /* under 16px, iOS zooms in */
+  background: var(--paper); font-size: 1rem; /* under 16px, iOS zooms in */
 }
 .field::placeholder { color: var(--ink-soft); opacity: 1; }
 label > span { display: block; margin-bottom: 0.25rem; font-weight: 700; }
@@ -87,8 +87,9 @@ label > span { display: block; margin-bottom: 0.25rem; font-weight: 700; }
 /* Chrome ---------------------------------------------------------------- */
 .wrap { width: 100%; max-width: 1176px; margin: 0 auto; padding-inline: clamp(16px, 4vw, 40px); }
 .bar { background: var(--ink); color: var(--on-ink); }
-/* Engraved lines, interlaced along its lower edge. */
-.bar::after { content: ""; display: block; height: 32px; background: var(--paper) url("./edge.svg") 0 4px / 96px 16px repeat-x; }
+/* It ends in rules that thin out down the page. */
+.bar::after { content: ""; display: block; height: 32px; background: linear-gradient(
+  var(--paper) 3px, var(--ink) 0 11px, var(--paper) 0 15px, var(--ink) 0 20px, var(--paper) 0 25px, var(--ink) 0 28px, var(--paper) 0); }
 .bar :focus-visible { outline-color: var(--on-ink); }
 .bar .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.5rem; }
 .wordmark { font: 400 4rem/1 var(--face); text-decoration: none; padding: 1.25rem 0 0.75rem; }
@@ -182,8 +183,8 @@ label > span { display: block; margin-bottom: 0.25rem; font-weight: 700; }
 .budget b { font-size: var(--s5); letter-spacing: -0.02em; }
 .budget-left { order: 3; text-align: right; }
 .budget .gauge { order: 2; height: 24px; margin: 0 0 0.25rem; max-width: none; }
-.budget .gauge::before { background: var(--on-ink-soft); }
-.budget .gauge i { background: var(--on-ink); }
+.budget .gauge::before { background: var(--on-ink-soft); mask-size: 100% 8px; }
+.budget .gauge i { background: var(--on-ink); mask-size: 100% 8px; }
 .budget .budget-note { order: 4; grid-column: 1 / -1; font-size: var(--s1); }
 .blank { max-width: 34rem; display: grid; gap: 1rem; margin-top: 1.5rem; }
 .blank .work { max-width: 320px; }
@@ -194,6 +195,7 @@ label > span { display: block; margin-bottom: 0.25rem; font-weight: 700; }
   .budget b { font-size: 1.75rem; }
   .budget-left { order: 2; }
   .budget .gauge { order: 3; grid-column: 1 / -1; height: 12px; margin: 0; }
+  .budget .gauge::before, .budget .gauge i { mask-size: 100% 4px; }
   .picker-word { display: none; }
   .address { letter-spacing: 0; }
   .own-work { grid-template-columns: 112px minmax(0, 1fr); gap: 1rem; }
@@ -474,8 +476,8 @@ input[type="checkbox"] { flex: none; width: 20px; height: 20px; margin: 0; accen
 
 /* The whole limit in fine lines, swollen as far as it is used. */
 .gauge { position: relative; display: block; height: 12px; margin-top: 0.375rem; max-width: 301px; }
-.gauge::before { content: ""; position: absolute; inset: 0; background: var(--hair); mask: url("./gauge-rest.svg") 0 0 / 48px 12px; }
-.gauge i { position: relative; display: block; height: 100%; background: var(--fill-1); mask: url("./gauge-ink.svg") 0 0 / 48px 12px; }
+.gauge::before { content: ""; position: absolute; inset: 0; background: var(--hair); mask: linear-gradient(transparent 37.5%, #000 0 62.5%, transparent 0) 0 0 / 100% 4px; }
+.gauge i { position: relative; display: block; height: 100%; background: var(--fill-1); mask: linear-gradient(#000 75%, transparent 0) 0 0 / 100% 4px; }
 .log { margin-top: 0.75rem; }
 .log li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 1rem; padding: 0.625rem 0; border-bottom: 1px solid var(--hair); }
 .log b { text-align: right; }

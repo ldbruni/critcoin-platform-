@@ -1,4 +1,4 @@
-// Fine engraved lines flowing across the page behind everything, swelling where
+// Straight ruled lines across the page behind everything, swelling where
 // one of three pale clouds passes: the original design's soft color blobs, as
 // line work. Decoration only. It uses no data, and it stays paler and slower than
 // the lines an investment thickens, and out of their frames, so it can't be
@@ -12,10 +12,10 @@ import React, { useEffect, useRef } from "react";
 
 const EVERY_MS = 125;
 const SETTLE_MS = 250; // after the last scroll
-const GAP = 6; // css pixels from one line to the next
+const GAP = 32; // css pixels from one line to the next
 const STEP = 24; // css pixels between the places where a line's thickness is set
-const HAIR = 0.7; // css pixels, where there is no cloud
-const SWELL = 0.45; // of the gap, at the middle of a cloud
+const HAIR = 1; // css pixels, where there is no cloud
+const SWELL = 0.5; // of the gap, at the middle of a cloud
 // Where each cloud wanders: how many seconds a trip across and down takes, where
 // it begins, and its size as a share of the longer side of the screen.
 const CLOUDS = [
@@ -23,8 +23,6 @@ const CLOUDS = [
   { color: "--drift-2", across: 139, down: 89, from: 2.4, size: 0.34 },
   { color: "--drift-3", across: 113, down: 157, from: 4.3, size: 0.38 }
 ];
-const BEND = 46; // how far a line strays from straight
-const flow = (x, y) => y + BEND * Math.sin(x / 210 + y / 330) + 0.4 * BEND * Math.sin(x / 97 - y / 260 + 2);
 
 function draw(ctx, w, h, scale, colors, seconds) {
   const reach = Math.max(w, h);
@@ -52,11 +50,10 @@ function draw(ctx, w, h, scale, colors, seconds) {
   ctx.fillStyle = "#000"; // solid: only the shape counts
   ctx.beginPath();
   const last = Math.ceil(w / STEP);
-  for (let row = -2 * BEND; row < h + 2 * BEND; row += GAP) {
+  for (let y = GAP / 2; y < h + GAP; y += GAP) {
     const lower = [];
     for (let i = 0; i <= last; i++) {
       const x = i * STEP;
-      const y = flow(x, row);
       let most = 0;
       for (const c of clouds) most = Math.max(most, 1 - Math.hypot(x - c.x, y - c.y) / c.r);
       const half = (HAIR + SWELL * GAP * most) / 2;

@@ -1,4 +1,4 @@
-// A picture among engraved lines, thickened by its investments.
+// A picture among ruled lines, thickened by its investments.
 //
 // The canvas is behind the picture, and no ink is spent there (lines.js).
 // Whatever shape the picture is, the frame stays the same square, so nothing

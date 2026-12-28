@@ -1,4 +1,4 @@
-// The engraved lines around a project, thickened by its investments.
+// The ruled lines around a project, thickened by its investments.
 //
 // A work starts among hairlines. What it receives swells them, until FULL makes
 // them solid. The scale is fixed, not a ranking: a project never loses any
@@ -18,10 +18,9 @@
 export const FULL = 20000; // CritCoin that makes the lines solid
 export const UNITS = 32; // the frame is this many units on a side
 const MARGIN = 4; // units always kept clear on every side of the picture
-const LINES = 54; // from the top of the frame to the bottom
-const SPILL = 4; // more above and below, because the lines aren't straight
+const LINES = UNITS; // one to a unit, so the picture's edge never cuts through a line
 const COLS = 2 * UNITS; // places along a line where its thickness is set
-const SPREAD = 2.2; // how far a swelling reaches: more is wider and thinner
+const SPREAD = 4.5; // how far a swelling reaches: more is wider and thinner
 
 // A well-mixed number from 0 to 1 out of any string.
 function digit(text) {
@@ -44,18 +43,13 @@ export function pictureBox({ w, h }) {
   return { x: Math.floor((UNITS - cols) / 2), y: Math.floor((UNITS - rows) / 2), w: cols, h: rows };
 }
 
-// How the lines flow: every work is ruled the same way. x and y run from 0 to 1.
-const TURN = 2 * Math.PI;
-const flow = (x, y) => y + 0.03 * Math.sin(TURN * (0.8 * x + 0.35 * y) + 0.6) + 0.014 * Math.sin(TURN * (1.7 * x - 0.6 * y) + 2.1);
-
 // Each place on each line: where it is, how much room it has before the next
-// line, and how much of that room can be seen around the picture.
+// line, and how much of that room can be seen around the picture. The lines are
+// straight, and x and y run from 0 to 1.
 const PLACES = [];
-for (let i = -SPILL; i < LINES + SPILL; i++) {
+for (let i = 0; i < LINES; i++) {
   for (let j = 0; j < COLS; j++) {
-    const x = (j + 0.5) / COLS;
-    const top = flow(x, i / LINES);
-    PLACES.push({ x, top, room: flow(x, (i + 1) / LINES) - top });
+    PLACES.push({ x: (j + 0.5) / COLS, top: i / LINES, room: 1 / LINES });
   }
 }
 const overlap = (a, b, c, d) => Math.max(0, Math.min(b, d) - Math.max(a, c));
@@ -95,10 +89,10 @@ export function fillsFor(investments, box) {
     for (let k = 0; k < count; k++) {
       const [x, y] = [PLACES[k].x - from.x, PLACES[k].top - from.top];
       const near = 1 / (1 + (x * x + y * y) / reach);
-      pull[k] = near * near * near * near;
+      pull[k] = near ** 8; // steep, so a swelling has a clear edge
     }
     // The strength that spends exactly this amount.
-    let [low, high] = [-10, 80];
+    let [low, high] = [-10, 110];
     for (let n = 0; n < 32; n++) {
       const mid = (low + high) / 2;
       const strength = Math.exp(mid);

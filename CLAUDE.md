@@ -74,11 +74,12 @@ See [ARCHITECTURE.md](ARCHITECTURE.md), "Whitelist admission".
 **The work:** A class runs its critiques on its own currency. Students back
 each other's work with coins that exist only because the class says they do.
 
-**Concept:** Critique inks in the lines. A work starts alone among engraved
-hairlines, and what classmates invest thickens them. (Engraved line work is the
-mark. An earlier banknote theme was rejected as too literal: don't bring back
-notes, serial numbers, rosettes, portraits or a mint. Square pixels were rejected
-as too retro.)
+**Concept:** Critique inks in the lines. A work starts alone among ruled
+hairlines, and what classmates invest thickens them into bars. (Straight ruled
+lines are the mark: few, bold and flat. An earlier banknote theme was rejected as
+too literal: don't bring back notes, serial numbers, rosettes, portraits or a
+mint. Square pixels were rejected as too retro, and wavy, interlaced engraving as
+too decorative.)
 
 **Signature move:** The more a work receives, the more solid its lines
 ([lines.js](frontend/src/v3/lines.js)). Each investment swells the lines around a
@@ -94,8 +95,8 @@ visible sits on one solid plate. Organized by when things are used: Before,
 During, After, and Semester kept apart.
 
 **References:** v1 (`design-archive/v1/`): its gothic titles, deep blue, and
-ruled paper. Take that charm; don't copy v1. Engraving, where tone is made only by
-how thick a line is.
+ruled paper. Take that charm; don't copy v1. Engraving, only for the idea
+that tone is made by how thick a line is.
 
 **Materials:** student images; ledger amounts as the ink in the lines;
 transaction hashes, which place it.
@@ -105,12 +106,12 @@ page titles only, large, and never for a number. *Atkinson Hyperlegible Next* fo
 everything else, section headings included. Both OFL, self-hosted.
 
 **Color:** A split complement: navy `#17306b`, olive `#5a6b17`, purple `#52176b`,
-on a very pale navy tint. Navy is the text and structure. Any of the three can be
+on plain white. The page isn't tinted with the navy, which dulled it. Navy is the text and structure. Any of the three can be
 a work's color. As a control, olive means only sending CritCoin, never errors or
 deletion.
 
 **Must not look like:** a banknote, the Old West, a crypto exchange, a neon dark
-dashboard, a medieval costume, or an off-white page with an elegant serif.
+dashboard, a medieval costume, ornament, or an off-white page with an elegant serif.
 
 **Rules:**
 - The lines never cover, tint or crop the picture, by construction.
