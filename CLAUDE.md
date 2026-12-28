@@ -86,9 +86,8 @@ too decorative.)
 spot its transaction decides, and the share of the frame it covers is its share of
 20,000 CritCoin, which makes them solid. Until then a gap stays between them. The
 scale is fixed, never a ranking, so no work loses ink because another got more.
-Each work is one color throughout, decided by its id. During a critique new ink
-arrives in a different color, then turns the work's own. The same data always
-gives the same picture.
+Every work's lines are the same olive, and a new investment visibly swells them.
+The same data always gives the same picture.
 
 **Admin:** the same type and line work, with no moving background. What must always be
 visible sits on one solid plate. Organized by when things are used: Before,
@@ -106,10 +105,9 @@ page titles only, large, and never for a number. *Atkinson Hyperlegible Next* fo
 everything else, section headings included. Both OFL, self-hosted.
 
 **Color:** A petrol blue page `#143b59` with sage `#c8cfa8` for text and structure,
-plus orange `#e48f58` and purple `#c79be0`, light enough to show on the blue. White
-and pale navy pages were rejected. Any of the three can be
-a work's color. As a control, orange means only sending CritCoin, never errors or
-deletion.
+olive `#a6b04a` for every work's lines, and orange `#e48f58` only for sending
+CritCoin, never errors or deletion. Works in several colors were rejected, and so
+were white and pale navy pages.
 
 **Must not look like:** a banknote, the Old West, a crypto exchange, a neon dark
 dashboard, a medieval costume, ornament, or an off-white page with an elegant serif.

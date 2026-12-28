@@ -58,7 +58,7 @@ export default function Picture({ project, investments, sizes }) {
   const at = (width) => cloudinaryVariant(url, `${turn}c_limit,w_${width},f_auto,q_auto`);
   const cloud = isCloudinaryUrl(url);
   return (
-    <Work id={project._id}
+    <Work
       src={cloud ? at(1000) : projectImageUrl(project)}
       srcSet={cloud ? [500, 1000, 1600].map((n) => `${at(n)} ${n}w`).join(", ") : undefined}
       sizes={sizes} alt={project.title}

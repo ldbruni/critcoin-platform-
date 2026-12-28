@@ -1,7 +1,7 @@
 /* CritCoin v3. The brief is in CLAUDE.md, "Design Brief".
  *
  * The only stylesheet a v3 page loads: no bootstrap, no v1/v2 theme.
- * Accent rule: --move is for CritCoin moving (sending it, a line arriving), and
+ * Accent rule: --move is for sending CritCoin, never a line in a work, and
  * nothing else. Problems are marked by a heavy ink rule and words. */
 
 @font-face { font-family: "Manufacturing Consent"; src: url("./fonts/manufacturing-consent.woff2") format("woff2"); font-weight: 400; font-display: swap; }
@@ -14,12 +14,10 @@
   --ink-soft: #adb99c;    /* second-level text */
   --hair: #536f75;        /* hairlines */
   --grid: #3c5c6a;        /* the hairlines around a picture */
-  --fill-1: #c8cfa8;      /* what investments thicken: each work is one of these */
-  --fill-2: #c79be0;
-  --fill-3: #e48f58;
+  --line: #a6b04a;        /* what investments thicken, on every work */
   --drift-1: #1c425d;     /* the lines behind the page: barely lighter than it */
   --drift-2: #1d4060;
-  --drift-3: #1e3f59;
+  --drift-3: #1b4157;
   --move: #e48f58;
   --on-ink: #143b59;
   --on-ink-soft: #2a4d62;
@@ -477,7 +475,7 @@ input[type="checkbox"] { flex: none; width: 20px; height: 20px; margin: 0; accen
 /* The whole limit in fine lines, swollen as far as it is used. */
 .gauge { position: relative; display: block; height: 12px; margin-top: 0.375rem; max-width: 301px; }
 .gauge::before { content: ""; position: absolute; inset: 0; background: var(--hair); mask: linear-gradient(transparent 37.5%, #000 0 62.5%, transparent 0) 0 0 / 100% 4px; }
-.gauge i { position: relative; display: block; height: 100%; background: var(--fill-1); mask: linear-gradient(#000 75%, transparent 0) 0 0 / 100% 4px; }
+.gauge i { position: relative; display: block; height: 100%; background: var(--ink); mask: linear-gradient(#000 75%, transparent 0) 0 0 / 100% 4px; }
 .log { margin-top: 0.75rem; }
 .log li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 1rem; padding: 0.625rem 0; border-bottom: 1px solid var(--hair); }
 .log b { text-align: right; }

@@ -31,7 +31,7 @@ export default function Leaderboard() {
         : !leaderboard ? <p className="blank" role="status">Loading the leaderboard…</p>
         : !rounds.length ? (
           <div className="blank">
-            <Work id="empty" investments={[]} />
+            <Work investments={[]} />
             <p>No projects submitted yet. Be the first!</p>
             <p><a href="/projects">Submit your project</a></p>
           </div>

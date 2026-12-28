@@ -6,7 +6,7 @@
 //   amount       how much ink the investment adds: its share of FULL is the
 //                share of the frame it covers
 //   transaction  where the swelling spreads out from
-// A project is one color throughout, decided by its own id.
+// Every project's lines are the same color.
 //
 // Nothing here is random. The same investments around the same picture always
 // draw the same lines, on any screen. No ink is ever spent behind the picture,
@@ -30,9 +30,6 @@ function digit(text) {
   h = Math.imul(h ^ (h >>> 12), 0x297a2d39);
   return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
 }
-
-// Which of the three colors a project is: 0, 1 or 2.
-export const colorOf = (id) => Math.floor(digit(String(id)) * 3);
 
 // The units set aside for a picture of this shape, in the middle of the frame.
 export function pictureBox({ w, h }) {

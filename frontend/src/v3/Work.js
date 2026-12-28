@@ -8,16 +8,14 @@
 // resolution, then scrolls as a flat image, so its lines can't shimmer. Frames
 // far away are emptied to save a phone's memory.
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { colorOf, drawHairlines, drawInk, fillsFor, pictureBox, UNITS } from "./lines";
+import { drawHairlines, drawInk, fillsFor, pictureBox, UNITS } from "./lines";
 
 const FILL_MS = 1400;
-const HOLD_MS = 900; // how long a new investment stays in another color
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const still = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-// `id`: the project's, which decides its color.
 // `investments`: [{ key, amount }] oldest first, or null while they're loading.
-export default function Work({ id, src, srcSet, sizes, alt, investments }) {
+export default function Work({ src, srcSet, sizes, alt, investments }) {
   const frame = useRef(null);
   const canvas = useRef(null);
   const known = useRef(null); // investments already drawn
@@ -55,9 +53,7 @@ export default function Work({ id, src, srcSet, sizes, alt, investments }) {
     drawHairlines(ctx, px, hair);
     if (!fills) return undefined;
 
-    const color = css(`--fill-${colorOf(id) + 1}`);
-    // One that arrives has to stand out from the ones already there.
-    const move = css("--move") === color ? css("--ink") : css("--move");
+    const color = css("--line");
     if (!known.current || still()) known.current = new Set(fills.map((f) => f.key));
     const arriving = fills.filter((f) => !known.current.has(f.key));
     const settled = new Float64Array(fills[0]?.ink.length || 0);
@@ -66,23 +62,19 @@ export default function Work({ id, src, srcSet, sizes, alt, investments }) {
     // One that arrives off screen waits until its picture is in view.
     if (!arriving.length || !visible) return undefined;
 
-    // The lines swell in the other color, under the ink already there, then
-    // all of it becomes the work's own.
+    // The lines swell from where they were.
     const swollen = (progress) => settled.map((n, k) => n + progress * arriving.reduce((sum, f) => sum + f.ink[k], 0));
-    const redraw = (progress, tint) => {
+    const redraw = (progress) => {
       ctx.clearRect(0, 0, px, px);
       drawHairlines(ctx, px, hair);
-      drawInk(ctx, px, swollen(progress), tint, box);
-      if (tint !== color) drawInk(ctx, px, settled, color, box);
+      drawInk(ctx, px, swollen(progress), color, box);
     };
-    let start = null, running, held = false;
+    let start = null, running;
     const step = (now) => {
       start = start ?? now;
       const progress = Math.min(1, (now - start) / FILL_MS);
-      if (!held) redraw(progress, move);
-      held = progress === 1;
-      if (now - start < FILL_MS + HOLD_MS) { running = requestAnimationFrame(step); return; }
-      redraw(1, color);
+      redraw(progress);
+      if (progress < 1) { running = requestAnimationFrame(step); return; }
       arriving.forEach((f) => known.current.add(f.key));
     };
     running = requestAnimationFrame(step);
