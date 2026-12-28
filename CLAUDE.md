@@ -106,9 +106,9 @@ page titles only, large, and never for a number. *Atkinson Hyperlegible Next* fo
 everything else, section headings included. Both OFL, self-hosted.
 
 **Color:** A petrol blue page `#143b59` with sage `#c8cfa8` for text and structure,
-plus olive `#a6b04a` and purple `#c79be0`, light enough to show on the blue. White
+plus orange `#e48f58` and purple `#c79be0`, light enough to show on the blue. White
 and pale navy pages were rejected. Any of the three can be
-a work's color. As a control, olive means only sending CritCoin, never errors or
+a work's color. As a control, orange means only sending CritCoin, never errors or
 deletion.
 
 **Must not look like:** a banknote, the Old West, a crypto exchange, a neon dark
@@ -127,7 +127,7 @@ dashboard, a medieval costume, ornament, or an off-white page with an elegant se
 - Reduced motion: lines are already inked, and the background holds still.
 
 **Overrides:**
-- *Errors have no color of their own.* Olive means sending CritCoin, so a problem
+- *Errors have no color of their own.* Orange means sending CritCoin, so a problem
   is marked by a heavy ink rule and plain words.
 - *Some works sit among nearly bare lines.* That is the point.
 

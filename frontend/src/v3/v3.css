@@ -16,11 +16,11 @@
   --grid: #3c5c6a;        /* the hairlines around a picture */
   --fill-1: #c8cfa8;      /* what investments thicken: each work is one of these */
   --fill-2: #c79be0;
-  --fill-3: #a6b04a;
+  --fill-3: #e48f58;
   --drift-1: #1c425d;     /* the lines behind the page: barely lighter than it */
   --drift-2: #1d4060;
-  --drift-3: #1b4157;
-  --move: #a6b04a;
+  --drift-3: #1e3f59;
+  --move: #e48f58;
   --on-ink: #143b59;
   --on-ink-soft: #2a4d62;
 
@@ -66,7 +66,7 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .btn:active:not(:disabled) { transform: translateY(1px); }
 .btn:disabled { border-color: var(--hair); color: var(--ink-soft); cursor: not-allowed; }
 .btn-move { background: var(--move); border-color: var(--move); color: var(--on-ink); }
-.btn-move:hover:not(:disabled) { background: #bcc665; border-color: #bcc665; color: var(--on-ink); }
+.btn-move:hover:not(:disabled) { background: #eda273; border-color: #eda273; color: var(--on-ink); }
 .btn-move:disabled { background: transparent; }
 .btn-plain {
   min-height: 44px; padding: 0.5rem 0; border: 0; background: none; cursor: pointer;
