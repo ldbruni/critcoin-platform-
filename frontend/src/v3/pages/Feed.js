@@ -22,7 +22,7 @@ async function orGiveUp(read) {
   try { return await read(controller.signal); } finally { clearTimeout(timer); }
 }
 
-// One square for each post due today, filled as you post.
+// One line for each post due today, thickened as you post.
 function Quota({ quota, failed, onRetry, onReveal, revealing }) {
   if (!quota && failed) return <LoadFailed what="your posts and today's count" onRetry={onRetry} />;
   if (!quota) {
@@ -43,7 +43,7 @@ function Quota({ quota, failed, onRetry, onReveal, revealing }) {
   return (
     <div className="quota" aria-live="polite">
       <p className="row"><b className="lead">{today}</b> <span>of {dailyTarget}</span> <span>today</span></p>
-      <div className="squares" role="progressbar" aria-valuemin={0} aria-valuemax={dailyTarget} aria-valuenow={today} aria-label="Posts today">
+      <div className="marks" role="progressbar" aria-valuemin={0} aria-valuemax={dailyTarget} aria-valuenow={today} aria-label="Posts today">
         {Array.from({ length: Math.min(dailyTarget, 300) }, (_, i) => <i key={i} className={i < today ? "on" : undefined} />)}
       </div>
       <p className="soft">{runLine}, {runStatus === "unscheduled" ? `${run} post${run === 1 ? "" : "s"} in total` : `${run} of ${dailyTarget * runDays} posts this run`}</p>
